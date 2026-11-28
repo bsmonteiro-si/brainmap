@@ -35,6 +35,7 @@ export interface SegmentSnapshot {
   nodes: Map<string, NodeDto>;
   edges: EdgeDto[];
   workspaceFiles: string[];
+  workspaceSymlinks: Set<string>;
   selectedNodePath: string | null;
   expandedNodes: Set<string>;
 
@@ -120,6 +121,7 @@ export function captureSnapshot(): SegmentSnapshot {
     nodes: cloneMap(graph.nodes),
     edges: graph.edges.map((e) => ({ ...e })),
     workspaceFiles: [...graph.workspaceFiles],
+    workspaceSymlinks: cloneSet(graph.workspaceSymlinks),
     selectedNodePath: graph.selectedNodePath,
     expandedNodes: cloneSet(graph.expandedNodes),
 
@@ -180,6 +182,7 @@ export function restoreSnapshot(snapshot: SegmentSnapshot): void {
     nodes: cloneMap(snapshot.nodes),
     edges: [...snapshot.edges],
     workspaceFiles: [...snapshot.workspaceFiles],
+    workspaceSymlinks: cloneSet(snapshot.workspaceSymlinks),
     selectedNodePath: snapshot.selectedNodePath,
     expandedNodes: cloneSet(snapshot.expandedNodes),
     isLoading: false,

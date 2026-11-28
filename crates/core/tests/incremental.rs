@@ -16,7 +16,11 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
     for entry in std::fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
         let dest_path = dst.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let ftype = entry.file_type().unwrap();
+        if ftype.is_symlink() {
+            continue;
+        }
+        if ftype.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path);
         } else {
             std::fs::copy(entry.path(), &dest_path).unwrap();
@@ -42,7 +46,10 @@ fn test_reload_file_updates_title() {
         "title: \"Structural Causal Models\"",
         "title: \"Updated SCM Title\"",
     );
-    assert_ne!(content, new_content, "title replacement should have changed content");
+    assert_ne!(
+        content, new_content,
+        "title replacement should have changed content"
+    );
     std::fs::write(&file_path, new_content).unwrap();
 
     let diff = ws.reload_file(rel_path).unwrap();
@@ -134,7 +141,10 @@ fn test_move_note_rewrites_own_outgoing_links() {
     // Find a note that has outgoing links
     let source_path = "The Book of Why/The Book of Why.md";
     let note = ws.read_note(source_path).unwrap();
-    assert!(!note.frontmatter.links.is_empty(), "test note should have outgoing links");
+    assert!(
+        !note.frontmatter.links.is_empty(),
+        "test note should have outgoing links"
+    );
 
     // Collect the resolved targets BEFORE the move
     let old_resolved: Vec<String> = note
@@ -163,7 +173,10 @@ fn test_move_note_rewrites_own_outgoing_links() {
         })
         .collect();
 
-    assert_eq!(old_resolved, new_resolved, "outgoing links should resolve to the same targets after move");
+    assert_eq!(
+        old_resolved, new_resolved,
+        "outgoing links should resolve to the same targets after move"
+    );
 }
 
 // ── move_folder tests ────────────────────────────────────────────
@@ -173,7 +186,9 @@ fn test_move_folder_basic() {
     let (_tmp, mut ws) = temp_workspace();
 
     // Count notes in the "Concepts" folder
-    let concepts_count = ws.notes.keys()
+    let concepts_count = ws
+        .notes
+        .keys()
         .filter(|p| p.as_str().starts_with("Concepts/"))
         .count();
     assert!(concepts_count > 0, "Concepts folder should have notes");
@@ -187,17 +202,26 @@ fn test_move_folder_basic() {
 
     // Old paths should no longer exist
     for (old_path, _) in &result.moved_notes {
-        assert!(ws.read_note(old_path).is_err(), "old path {old_path} should not exist");
+        assert!(
+            ws.read_note(old_path).is_err(),
+            "old path {old_path} should not exist"
+        );
     }
 
     // New paths should exist
     for (_, new_path) in &result.moved_notes {
-        assert!(ws.read_note(new_path).is_ok(), "new path {new_path} should exist");
+        assert!(
+            ws.read_note(new_path).is_ok(),
+            "new path {new_path} should exist"
+        );
     }
 
     // All new paths should start with "Topics/Concepts/"
     for (_, new_path) in &result.moved_notes {
-        assert!(new_path.starts_with("Topics/Concepts/"), "new path {new_path} should be under Topics/Concepts/");
+        assert!(
+            new_path.starts_with("Topics/Concepts/"),
+            "new path {new_path} should be under Topics/Concepts/"
+        );
     }
 }
 
@@ -224,7 +248,9 @@ fn test_move_folder_rewrites_external_backlinks() {
     // We can verify by checking that all edges targeting the new paths exist
     for (_, new_path) in &result.moved_notes {
         let rp = brainmap_core::model::RelativePath::new(new_path);
-        let incoming = ws.graph.edges_for(&rp, &brainmap_core::model::Direction::Incoming);
+        let incoming = ws
+            .graph
+            .edges_for(&rp, &brainmap_core::model::Direction::Incoming);
         for edge in incoming {
             // Verify no edge still points at the old path
             assert!(
@@ -242,26 +268,42 @@ fn test_move_folder_updates_folder_nodes() {
 
     // Before move: "Concepts" folder node should exist
     let concepts_rp = brainmap_core::model::RelativePath::new("Concepts");
-    assert!(ws.graph.get_node(&concepts_rp).is_some(), "Concepts folder node should exist before move");
+    assert!(
+        ws.graph.get_node(&concepts_rp).is_some(),
+        "Concepts folder node should exist before move"
+    );
 
     ws.move_folder("Concepts", "Topics/Concepts").unwrap();
 
     // After move: "Concepts" folder node should be pruned
-    assert!(ws.graph.get_node(&concepts_rp).is_none(), "Concepts folder node should be pruned after move");
+    assert!(
+        ws.graph.get_node(&concepts_rp).is_none(),
+        "Concepts folder node should be pruned after move"
+    );
 
     // New folder nodes should exist
     let topics_rp = brainmap_core::model::RelativePath::new("Topics");
-    assert!(ws.graph.get_node(&topics_rp).is_some(), "Topics folder node should exist after move");
+    assert!(
+        ws.graph.get_node(&topics_rp).is_some(),
+        "Topics folder node should exist after move"
+    );
     let topics_concepts_rp = brainmap_core::model::RelativePath::new("Topics/Concepts");
-    assert!(ws.graph.get_node(&topics_concepts_rp).is_some(), "Topics/Concepts folder node should exist after move");
+    assert!(
+        ws.graph.get_node(&topics_concepts_rp).is_some(),
+        "Topics/Concepts folder node should exist after move"
+    );
 }
 
 #[test]
 fn test_move_folder_nonexistent() {
     let (_tmp, mut ws) = temp_workspace();
 
-    let err = ws.move_folder("NonexistentFolder", "Somewhere").unwrap_err();
-    assert!(format!("{err}").contains("NonexistentFolder") || format!("{err}").contains("not found"));
+    let err = ws
+        .move_folder("NonexistentFolder", "Somewhere")
+        .unwrap_err();
+    assert!(
+        format!("{err}").contains("NonexistentFolder") || format!("{err}").contains("not found")
+    );
 }
 
 // ── move_note title update tests ────────────────────────────────
@@ -312,7 +354,10 @@ fn test_move_note_same_dir_preserves_custom_title() {
     // Set a custom title that differs from the filename stem
     let file_path = tmp.path().join(old_path);
     let content = std::fs::read_to_string(&file_path).unwrap();
-    let updated = content.replace("title: \"Confounding\"", "title: \"Confounding Variables Explained\"");
+    let updated = content.replace(
+        "title: \"Confounding\"",
+        "title: \"Confounding Variables Explained\"",
+    );
     std::fs::write(&file_path, &updated).unwrap();
     ws.reload_file(old_path).unwrap();
 

@@ -165,26 +165,58 @@ pub fn start_watcher(
 ) -> notify_debouncer_mini::Debouncer<notify::RecommendedWatcher> {
     let (tx, mut rx) = mpsc::unbounded_channel::<WatchedFile>();
 
+    // FSEvents (macOS) and inotify (Linux) do not fire events for changes
+    // inside symlinked targets when only the link's parent is watched. To
+    // mirror IntelliJ-style symlink behavior we register an additional
+    // recursive watch on each out-of-workspace symlink target and rewrite
+    // event paths back to the in-workspace link prefix before processing.
+    //
+    // The map is sorted longest-prefix-first so nested symlinks rewrite to
+    // the deepest matching link.
+    let canonical_workspace_root =
+        std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
+    // Opt-out: when watching symlinked targets is undesirable (e.g., the user
+    // has a OneDrive symlink whose target is a hydrate-on-demand placeholder
+    // that stalls FSEvents registration), set BRAINMAP_DISABLE_SYMLINK_WATCH=1.
+    // The file tree and graph still follow symlinks; only live updates inside
+    // the target are disabled.
+    let disable_symlink_watch = std::env::var("BRAINMAP_DISABLE_SYMLINK_WATCH")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let link_map = std::sync::Arc::new(if disable_symlink_watch {
+        tracing::info!(
+            root = %workspace_root.display(),
+            "watcher: symlink-target watching disabled via BRAINMAP_DISABLE_SYMLINK_WATCH"
+        );
+        Vec::new()
+    } else {
+        build_symlink_rewrite_map(workspace_root, &canonical_workspace_root)
+    });
+    let link_map_for_closure = link_map.clone();
+
     let mut debouncer = new_debouncer(Duration::from_secs(1), move |result: Result<Vec<notify_debouncer_mini::DebouncedEvent>, _>| {
         if let Ok(events) = result {
             for event in events {
                 if event.kind != DebouncedEventKind::Any {
                     continue;
                 }
+                // Rewrite paths under a symlinked target back to the in-workspace link prefix.
+                let rewritten_path = rewrite_event_path(&event.path, &link_map_for_closure)
+                    .unwrap_or_else(|| event.path.clone());
                 // Skip hidden files/directories (e.g., .brainmap/, .git/)
-                let path_str = event.path.to_string_lossy();
+                let path_str = rewritten_path.to_string_lossy();
                 if path_str.contains("/.") || path_str.contains("\\.") {
                     continue;
                 }
-                if event.path.extension().and_then(|e| e.to_str()) == Some("md") {
-                    debug!(path = %event.path.display(), "watcher: md file event");
-                    let _ = tx.send(WatchedFile::Markdown(event.path.clone()));
-                } else if event.path.is_file() || !event.path.exists() {
+                if rewritten_path.extension().and_then(|e| e.to_str()) == Some("md") {
+                    debug!(path = %rewritten_path.display(), "watcher: md file event");
+                    let _ = tx.send(WatchedFile::Markdown(rewritten_path));
+                } else if rewritten_path.is_file() || !rewritten_path.exists() {
                     // File exists → added/modified; doesn't exist → may be removed
-                    debug!(path = %event.path.display(), "watcher: plain file event");
-                    let _ = tx.send(WatchedFile::Plain(event.path.clone()));
+                    debug!(path = %rewritten_path.display(), "watcher: plain file event");
+                    let _ = tx.send(WatchedFile::Plain(rewritten_path));
                 } else {
-                    debug!(path = %event.path.display(), is_file = event.path.is_file(), exists = event.path.exists(), "watcher: skipped non-file event");
+                    debug!(path = %rewritten_path.display(), is_file = rewritten_path.is_file(), exists = rewritten_path.exists(), "watcher: skipped non-file event");
                 }
             }
         }
@@ -195,6 +227,36 @@ pub fn start_watcher(
         .watcher()
         .watch(workspace_root, RecursiveMode::Recursive)
         .expect("failed to watch workspace root");
+
+    // Add a recursive watch on each canonical target outside the workspace.
+    for (canonical_target, link_path) in link_map.iter() {
+        // notify::watch() is synchronous and on macOS/Linux walks the entire
+        // subtree to install kqueue/inotify watches. On a hydrate-on-demand
+        // filesystem (OneDrive, Dropbox placeholders) this can stall for
+        // seconds. Log before each call so a hung startup is observable;
+        // BRAINMAP_DISABLE_SYMLINK_WATCH=1 skips this loop entirely.
+        tracing::info!(
+            target = %canonical_target.display(),
+            via = %link_path.display(),
+            "watcher: registering symlink-target watch (may block on slow filesystems)"
+        );
+        match debouncer
+            .watcher()
+            .watch(canonical_target, RecursiveMode::Recursive)
+        {
+            Ok(()) => debug!(
+                target = %canonical_target.display(),
+                via = %link_path.display(),
+                "watcher: registered symlink-target watch"
+            ),
+            Err(e) => warn!(
+                target = %canonical_target.display(),
+                via = %link_path.display(),
+                error = %e,
+                "watcher: failed to watch symlink target"
+            ),
+        }
+    }
 
     // Capture owned canonical_root for the async task.
     let root_key = canonical_root;
@@ -326,5 +388,118 @@ async fn process_plain_change(app: &AppHandle, root_key: &str, path: PathBuf) {
     } else {
         debug!(path = %rel_path, root = %root_key, "watcher: emitting files-changed (removed)");
         emit_files_changed_event(app, root_key, vec![], vec![rel_path]);
+    }
+}
+
+/// Walk the workspace and return `(canonical_target, in_workspace_link_path)` pairs
+/// for each symlinked directory whose canonical target is outside the canonical
+/// workspace root. Sorted longest-prefix-first so nested symlinks rewrite to the
+/// deepest matching link.
+///
+/// In-workspace symlinks (target is a path under the workspace root) are skipped:
+/// the workspace's own recursive watch already covers them.
+fn build_symlink_rewrite_map(
+    workspace_root: &Path,
+    canonical_workspace_root: &Path,
+) -> Vec<(PathBuf, PathBuf)> {
+    use crate::handlers::{walk_workspace, WorkspaceEntry};
+
+    let mut entries = Vec::new();
+    walk_workspace(workspace_root, workspace_root, &mut entries);
+
+    let mut map: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for entry in entries {
+        if let WorkspaceEntry::SymlinkDir(rel) = entry {
+            let link_path = workspace_root.join(&rel);
+            let canonical_target = match std::fs::canonicalize(&link_path) {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!(
+                        link = %link_path.display(),
+                        error = %e,
+                        "watcher: skipping symlink (canonicalize failed)"
+                    );
+                    continue;
+                }
+            };
+            // In-workspace alias: the existing recursive watch already covers it.
+            if canonical_target.starts_with(canonical_workspace_root) {
+                continue;
+            }
+            map.push((canonical_target, link_path));
+        }
+    }
+
+    // Longest prefix first.
+    map.sort_by(|a, b| b.0.components().count().cmp(&a.0.components().count()));
+    map
+}
+
+/// If `event_path` is under any canonical target prefix, return the rewritten
+/// path under the corresponding in-workspace link prefix. Returns `None` if
+/// no rewrite applies.
+fn rewrite_event_path(event_path: &Path, map: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
+    for (canonical, link) in map {
+        if let Ok(suffix) = event_path.strip_prefix(canonical) {
+            return Some(link.join(suffix));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_event_path_replaces_canonical_with_link() {
+        let map = vec![(PathBuf::from("/external/target"), PathBuf::from("/ws/link"))];
+        let event = Path::new("/external/target/sub/file.md");
+        let rewritten = rewrite_event_path(event, &map).unwrap();
+        assert_eq!(rewritten, PathBuf::from("/ws/link/sub/file.md"));
+    }
+
+    #[test]
+    fn rewrite_event_path_returns_none_for_unmatched() {
+        let map = vec![(PathBuf::from("/external/target"), PathBuf::from("/ws/link"))];
+        let event = Path::new("/ws/note.md");
+        assert!(rewrite_event_path(event, &map).is_none());
+    }
+
+    #[test]
+    fn rewrite_event_path_picks_longest_prefix() {
+        // Map should already be sorted longest-prefix-first by the build step.
+        let map = vec![
+            (
+                PathBuf::from("/external/target/inner"),
+                PathBuf::from("/ws/link/inner_link"),
+            ),
+            (PathBuf::from("/external/target"), PathBuf::from("/ws/link")),
+        ];
+        let event = Path::new("/external/target/inner/file.md");
+        let rewritten = rewrite_event_path(event, &map).unwrap();
+        // The deeper prefix wins.
+        assert_eq!(rewritten, PathBuf::from("/ws/link/inner_link/file.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_symlink_rewrite_map_skips_in_workspace_symlinks() {
+        let outer = tempfile::TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        std::fs::create_dir(workspace.join("inner")).unwrap();
+        // External symlink — should be in the map.
+        std::os::unix::fs::symlink(&external, workspace.join("ext_link")).unwrap();
+        // In-workspace symlink — should NOT be in the map.
+        std::os::unix::fs::symlink("inner", workspace.join("inner_alias")).unwrap();
+
+        let canonical_ws = std::fs::canonicalize(&workspace).unwrap();
+        let map = build_symlink_rewrite_map(&workspace, &canonical_ws);
+
+        assert_eq!(map.len(), 1, "map: {:?}", map);
+        assert_eq!(map[0].1, workspace.join("ext_link"));
     }
 }

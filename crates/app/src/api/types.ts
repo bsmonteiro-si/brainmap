@@ -107,9 +107,11 @@ export interface BrainMapAPI {
   createFolder(path: string): Promise<void>;
   deleteFolder(path: string, force?: boolean): Promise<{ deleted_paths: string[] }>;
   listWorkspaceFiles(): Promise<string[]>;
+  listWorkspaceSymlinks(): Promise<string[]>;
   createPlainFile(path: string, body?: string): Promise<string>;
   deletePlainFile(path: string): Promise<void>;
   readPlainFile(path: string): Promise<PlainFileDto>;
+  readCsvFile(path: string): Promise<PlainFileDto>;
   resolveImagePath(path: string): Promise<PdfMetaDto>;
   resolveVideoPath(path: string): Promise<PdfMetaDto>;
   resolvePdfPath(path: string): Promise<PdfMetaDto>;

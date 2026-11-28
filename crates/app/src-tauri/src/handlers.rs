@@ -2,9 +2,30 @@ use brainmap_core::error::BrainMapError;
 use brainmap_core::index::SearchFilters;
 use brainmap_core::model::Direction;
 use brainmap_core::workspace::Workspace;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::dto::*;
+
+/// Maximum plain-file size (bytes) that `handle_read_plain_file` will load into a
+/// `PlainFileDto` for IPC transfer. Files above this threshold freeze the renderer
+/// because `MarkdownPreview` still mounts alongside `MarkdownEditor` and tries to
+/// parse the full body as markdown. Keep in sync with the tag consumer on the
+/// frontend (`crates/app/src/api/errors.ts`).
+pub const MAX_PLAIN_FILE_SIZE_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Error-message prefix returned when a plain file exceeds `MAX_PLAIN_FILE_SIZE_BYTES`.
+/// The frontend matches on this tag to render a placeholder instead of mounting the editor.
+pub const PLAIN_FILE_TOO_LARGE_TAG: &str = "PLAIN_FILE_TOO_LARGE";
+
+/// Maximum CSV/TSV file size (bytes) that `handle_read_csv_file` will load for the
+/// dedicated CSV viewer. Higher than the generic plain-file cap because the CSV viewer
+/// parses off the main thread and renders via a virtualized table, so larger files
+/// are tolerable. Keep in sync with the frontend tag consumer in
+/// `crates/app/src/api/errors.ts`.
+pub const MAX_CSV_FILE_SIZE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Error-message prefix returned when a CSV file exceeds `MAX_CSV_FILE_SIZE_BYTES`.
+pub const CSV_FILE_TOO_LARGE_TAG: &str = "CSV_FILE_TOO_LARGE";
 
 /// Open a workspace and return its info.
 /// Uses `open_or_init` which loads from the exact path (no ancestor walk-up)
@@ -125,6 +146,27 @@ pub fn handle_delete_note(ws: &mut Workspace, path: &str, force: bool) -> Result
         .map_err(|e: BrainMapError| e.to_string())
 }
 
+/// True if `rel_path` (workspace-relative) traverses a symlink anywhere along
+/// its ancestor chain starting from `ws_root`. Used by `handle_delete_folder`
+/// to route notes whose on-disk file lives at a symlink target through
+/// `detach_note` instead of `delete_note` (which would `fs::remove_file` the
+/// absolute path and OS-follow the symlink), and by `commands::delete_folder`
+/// to skip `expected_writes` registration for paths whose physical file is
+/// not actually being modified.
+pub(crate) fn path_crosses_symlink(ws_root: &std::path::Path, rel_path: &str) -> bool {
+    let mut current = ws_root.to_path_buf();
+    for component in std::path::Path::new(rel_path).components() {
+        if let std::path::Component::Normal(c) = component {
+            current.push(c);
+            match std::fs::symlink_metadata(&current) {
+                Ok(meta) if meta.file_type().is_symlink() => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// Delete a folder and all notes inside it.
 ///
 /// When `force=false`, checks for external backlinks (from notes outside the folder)
@@ -144,6 +186,45 @@ pub fn handle_delete_folder(
     } else {
         format!("{}/", folder_path)
     };
+
+    let dir_path = ws.root.join(folder_path);
+
+    // Symlinked folder: deleting must remove only the link, never touch the target.
+    // We detach any notes keyed under the symlink prefix from in-memory state,
+    // then `remove_file` the link itself (Unix removes the link without
+    // dereferencing). Skip backlink check — the underlying files still exist
+    // at the target and can be re-aliased via a new symlink.
+    if let Ok(lmeta) = std::fs::symlink_metadata(&dir_path) {
+        if lmeta.file_type().is_symlink() {
+            let mut detached: Vec<String> = ws
+                .notes
+                .keys()
+                .filter(|p| p.as_str().starts_with(&prefix))
+                .map(|p| p.as_str().to_string())
+                .collect();
+            detached.sort();
+            detached.reverse();
+
+            let mut done: Vec<String> = Vec::new();
+            for note_path in &detached {
+                match ws.detach_note(note_path) {
+                    Ok(()) => done.push(note_path.clone()),
+                    Err(e) => {
+                        let partial_json =
+                            serde_json::to_string(&done).unwrap_or_else(|_| "[]".to_string());
+                        return Err(format!("PARTIAL_DELETE:{}:{}", partial_json, e));
+                    }
+                }
+            }
+
+            std::fs::remove_file(&dir_path)
+                .map_err(|e| format!("Failed to remove symlink: {}", e))?;
+
+            return Ok(DeleteFolderResultDto {
+                deleted_paths: done,
+            });
+        }
+    }
 
     // Collect all note paths under this folder
     let mut note_paths: Vec<String> = ws
@@ -188,7 +269,22 @@ pub fn handle_delete_folder(
 
     let mut deleted_paths: Vec<String> = Vec::new();
     for note_path in &note_paths {
-        match ws.delete_note(note_path, true) {
+        // If the note's on-disk path crosses a symlink boundary anywhere in
+        // its ancestry under the workspace root, the underlying file lives at
+        // the canonical target (potentially outside the workspace). In that
+        // case `delete_note` would `fs::remove_file` the absolute path, which
+        // the OS resolves through the symlink and physically deletes the
+        // target's content — violating "everything else mirrors". Route
+        // through `detach_note` (in-memory only) instead. The caller's
+        // surrounding `delete_remaining_files_recursive` walks the tree and
+        // removes the link entry itself; the target's file survives.
+        let crosses_symlink = path_crosses_symlink(&ws.root, note_path);
+        let outcome = if crosses_symlink {
+            ws.detach_note(note_path)
+        } else {
+            ws.delete_note(note_path, true)
+        };
+        match outcome {
             Ok(()) => deleted_paths.push(note_path.clone()),
             Err(e) => {
                 // Partial failure: return what we managed to delete + the error
@@ -200,7 +296,6 @@ pub fn handle_delete_folder(
     }
 
     // Delete remaining non-note files in the folder (images, PDFs, plain text, etc.)
-    let dir_path = ws.root.join(folder_path);
     if dir_path.is_dir() {
         delete_remaining_files_recursive(&dir_path);
         // Walk bottom-up to remove empty subdirectories
@@ -228,8 +323,11 @@ fn remove_empty_dirs_recursive(dir: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// Recursively delete all regular files in a directory.
-/// Skips symlinks (both files and directories) to avoid deleting content outside the workspace,
-/// matching the behavior of `collect_files_recursive`.
+///
+/// Symlinks (file or dir): the link entry itself is removed via `fs::remove_file`,
+/// which on Unix removes the symlink without dereferencing the target. We never
+/// recurse into symlink targets — that would risk deleting content outside the
+/// workspace.
 fn delete_remaining_files_recursive(dir: &std::path::Path) {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
@@ -237,11 +335,14 @@ fn delete_remaining_files_recursive(dir: &std::path::Path) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        // Skip symlinks to avoid cycles and escaping workspace root
-        if path.is_symlink() {
-            continue;
-        }
-        if path.is_dir() {
+        let lmeta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if lmeta.file_type().is_symlink() {
+            // Remove the link entry itself (does NOT follow the symlink).
+            let _ = std::fs::remove_file(&path);
+        } else if lmeta.is_dir() {
             delete_remaining_files_recursive(&path);
         } else {
             let _ = trash::delete(&path);
@@ -410,8 +511,84 @@ pub fn handle_get_stats(ws: &Workspace) -> StatsDto {
 }
 
 /// Read a plain (non-BrainMap) file's raw content.
+///
+/// Rejects files over `MAX_PLAIN_FILE_SIZE_BYTES` with a `PLAIN_FILE_TOO_LARGE`-tagged
+/// error before any 17 MB-style payload is read or serialized across IPC.
 pub fn handle_read_plain_file(ws: &Workspace, path: &str) -> Result<PlainFileDto, String> {
     let abs = validate_relative_path(&ws.root, path)?;
+    let meta =
+        std::fs::metadata(&abs).map_err(|e| format!("Failed to read file metadata: {}", e))?;
+    let size = meta.len();
+    info!(target: "brainmap_app_lib::handlers", path = path, size, "read_plain_file");
+    if size > MAX_PLAIN_FILE_SIZE_BYTES {
+        warn!(
+            target: "brainmap_app_lib::handlers",
+            path = path,
+            size,
+            max = MAX_PLAIN_FILE_SIZE_BYTES,
+            "plain file too large"
+        );
+        return Err(format!(
+            "{}: File too large to display ({:.1} MB). Maximum supported size is {:.0} MB. Open the file in an external application.",
+            PLAIN_FILE_TOO_LARGE_TAG,
+            size as f64 / (1024.0 * 1024.0),
+            MAX_PLAIN_FILE_SIZE_BYTES as f64 / (1024.0 * 1024.0)
+        ));
+    }
+    let bytes = std::fs::read(&abs).map_err(|e| format!("Failed to read file: {}", e))?;
+    match String::from_utf8(bytes) {
+        Ok(body) => Ok(PlainFileDto {
+            path: path.to_string(),
+            body,
+            binary: false,
+        }),
+        Err(_) => Ok(PlainFileDto {
+            path: path.to_string(),
+            body: String::new(),
+            binary: true,
+        }),
+    }
+}
+
+/// Read a CSV/TSV file's raw content for the dedicated CSV viewer.
+///
+/// Separate from `handle_read_plain_file` so the CSV viewer can load files up to
+/// `MAX_CSV_FILE_SIZE_BYTES` (50 MB) without loosening the 5 MB generic plain-file
+/// cap. Server-side extension check guards against the command being used to
+/// bypass the plain-file cap for arbitrary file types.
+pub fn handle_read_csv_file(ws: &Workspace, path: &str) -> Result<PlainFileDto, String> {
+    let abs = validate_relative_path(&ws.root, path)?;
+    let ext = abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+    if ext != "csv" && ext != "tsv" {
+        return Err(format!("Not a CSV/TSV file: {}", path));
+    }
+    // Symlinked CSVs are allowed: the workspace-wide symlink support
+    // explicitly opens up linked content for read/write. The 50 MB cap below
+    // still applies to the resolved file. Path-traversal via `..` remains
+    // blocked by `validate_relative_path`.
+    let meta =
+        std::fs::metadata(&abs).map_err(|e| format!("Failed to read file metadata: {}", e))?;
+    let size = meta.len();
+    info!(target: "brainmap_app_lib::handlers", path = path, size, "read_csv_file");
+    if size > MAX_CSV_FILE_SIZE_BYTES {
+        warn!(
+            target: "brainmap_app_lib::handlers",
+            path = path,
+            size,
+            max = MAX_CSV_FILE_SIZE_BYTES,
+            "csv file too large"
+        );
+        return Err(format!(
+            "{}: CSV too large ({:.1} MB). Maximum supported size is {:.0} MB. Open the file in an external application.",
+            CSV_FILE_TOO_LARGE_TAG,
+            size as f64 / (1024.0 * 1024.0),
+            MAX_CSV_FILE_SIZE_BYTES as f64 / (1024.0 * 1024.0)
+        ));
+    }
     let bytes = std::fs::read(&abs).map_err(|e| format!("Failed to read file: {}", e))?;
     match String::from_utf8(bytes) {
         Ok(body) => Ok(PlainFileDto {
@@ -699,23 +876,70 @@ pub fn handle_save_pdf_highlights(
     Ok(())
 }
 
-/// List all files in the workspace directory (recursive, no filtering).
+/// List all files in the workspace directory (recursive).
 /// Returns relative paths from the workspace root.
+///
+/// Follows symlinks: paths inside a symlinked directory are emitted using the
+/// in-workspace symlink prefix (e.g., `External-Linked/foo.md`, not the
+/// canonical target's path). Symlink-directory entries themselves are NOT
+/// included — use `handle_list_workspace_symlinks` for that.
 pub fn handle_list_workspace_files(ws: &Workspace) -> Vec<String> {
-    let mut files = Vec::new();
-    collect_files_recursive(&ws.root, &ws.root, &mut files);
+    let mut entries = Vec::new();
+    walk_workspace(&ws.root, &ws.root, &mut entries);
+    let mut files: Vec<String> = entries
+        .into_iter()
+        .filter_map(|e| match e {
+            WorkspaceEntry::File(p) | WorkspaceEntry::SymlinkFile(p) => Some(p),
+            WorkspaceEntry::SymlinkDir(_) => None,
+        })
+        .collect();
     files.sort();
     files
 }
 
-/// Collect all files under a specific directory, returning paths relative to base.
+/// List all symlinked directories in the workspace.
+/// Returns relative paths from the workspace root.
+///
+/// Used by the frontend file tree to mark these folders with a symlink overlay
+/// icon. Symlink files (rare) are not included.
+pub fn handle_list_workspace_symlinks(ws: &Workspace) -> Vec<String> {
+    let mut entries = Vec::new();
+    walk_workspace(&ws.root, &ws.root, &mut entries);
+    let mut links: Vec<String> = entries
+        .into_iter()
+        .filter_map(|e| match e {
+            WorkspaceEntry::SymlinkDir(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    links.sort();
+    links
+}
+
+/// Collect all file paths under a specific directory, returning paths relative to base.
 /// Used by `delete_folder` to identify untracked files for the files-changed event.
 pub(crate) fn collect_folder_files(
     base: &std::path::Path,
     dir: &std::path::Path,
     out: &mut Vec<String>,
 ) {
-    collect_files_recursive(base, dir, out);
+    let mut entries = Vec::new();
+    walk_workspace(base, dir, &mut entries);
+    for e in entries {
+        if let WorkspaceEntry::File(p) | WorkspaceEntry::SymlinkFile(p) = e {
+            out.push(p);
+        }
+    }
+}
+
+/// One entry yielded by the workspace walker.
+pub(crate) enum WorkspaceEntry {
+    /// Regular file (path relative to walk base).
+    File(String),
+    /// Symlinked directory (path relative to walk base, of the link itself).
+    SymlinkDir(String),
+    /// File that is itself a symlink.
+    SymlinkFile(String),
 }
 
 // ── Import helpers ──────────────────────────────────────────────
@@ -929,7 +1153,34 @@ pub fn handle_import_files(
     Ok(ImportResultDto { imported, failed })
 }
 
-fn collect_files_recursive(base: &std::path::Path, dir: &std::path::Path, out: &mut Vec<String>) {
+/// Walk the workspace from `dir`, emitting `WorkspaceEntry` values relative to `base`.
+///
+/// Follows symlinks for both files and directories. Cycle detection: tracks the
+/// canonical paths of directories already entered. Each symlinked directory
+/// emits a `SymlinkDir` entry for the link itself (so the file tree can mark
+/// it with an overlay icon) AND recurses into it (with cycle protection) so
+/// its contents appear under the in-workspace symlinked path.
+///
+/// Broken symlinks (target does not exist) are logged and skipped.
+pub(crate) fn walk_workspace(
+    base: &std::path::Path,
+    dir: &std::path::Path,
+    out: &mut Vec<WorkspaceEntry>,
+) {
+    let mut visited: std::collections::HashSet<std::path::PathBuf> =
+        std::collections::HashSet::new();
+    if let Ok(canonical_dir) = std::fs::canonicalize(dir) {
+        visited.insert(canonical_dir);
+    }
+    walk_workspace_inner(base, dir, out, &mut visited);
+}
+
+fn walk_workspace_inner(
+    base: &std::path::Path,
+    dir: &std::path::Path,
+    out: &mut Vec<WorkspaceEntry>,
+    visited: &mut std::collections::HashSet<std::path::PathBuf>,
+) {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
@@ -937,15 +1188,60 @@ fn collect_files_recursive(base: &std::path::Path, dir: &std::path::Path, out: &
     for entry in entries.flatten() {
         let path = entry.path();
 
-        // Skip symlinks to avoid cycles and escaping workspace root
-        if path.is_symlink() {
+        // Skip the .brainmap dir explicitly (it's hidden but the walker sees it).
+        if path.file_name().is_some_and(|n| n == ".brainmap") {
             continue;
         }
 
-        if path.is_dir() {
-            collect_files_recursive(base, &path, out);
-        } else if let Ok(rel) = path.strip_prefix(base) {
-            out.push(rel.to_string_lossy().into_owned());
+        let lmeta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                tracing::warn!(path = %path.display(), error = %e, "walk_workspace: symlink_metadata failed");
+                continue;
+            }
+        };
+
+        let rel = match path.strip_prefix(base) {
+            Ok(r) => r.to_string_lossy().into_owned(),
+            Err(_) => continue,
+        };
+
+        if lmeta.file_type().is_symlink() {
+            // Resolve target to determine kind and apply cycle detection.
+            let canonical = match std::fs::canonicalize(&path) {
+                Ok(c) => c,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    tracing::warn!(path = %path.display(), "walk_workspace: skipping broken symlink");
+                    continue;
+                }
+                Err(e) => {
+                    tracing::error!(path = %path.display(), error = %e, "walk_workspace: canonicalize failed");
+                    continue;
+                }
+            };
+
+            // What kind of thing does the link resolve to?
+            let target_meta = match std::fs::metadata(&path) {
+                Ok(m) => m,
+                Err(e) => {
+                    tracing::warn!(path = %path.display(), error = %e, "walk_workspace: target metadata failed");
+                    continue;
+                }
+            };
+
+            if target_meta.is_dir() {
+                out.push(WorkspaceEntry::SymlinkDir(rel.clone()));
+                if visited.insert(canonical) {
+                    walk_workspace_inner(base, &path, out, visited);
+                }
+            } else if target_meta.is_file() {
+                out.push(WorkspaceEntry::SymlinkFile(rel));
+            }
+            // Other types (block device, fifo, etc.) — skip.
+        } else if lmeta.is_dir() {
+            walk_workspace_inner(base, &path, out, visited);
+        } else if lmeta.is_file() {
+            out.push(WorkspaceEntry::File(rel));
         }
     }
 }
@@ -1125,5 +1421,879 @@ mod tests {
         let result =
             handle_import_files(&ws, &[src_file.to_string_lossy().into_owned()], "../escape");
         assert!(result.is_err());
+    }
+
+    // ── Helper to create a note with defaults ─────────────────────
+
+    fn make_create_params(path: &str, title: &str, note_type: &str) -> CreateNoteParams {
+        CreateNoteParams {
+            path: path.to_string(),
+            title: title.to_string(),
+            note_type: note_type.to_string(),
+            tags: vec![],
+            status: None,
+            source: None,
+            summary: None,
+            extra: std::collections::HashMap::new(),
+            body: String::new(),
+        }
+    }
+
+    // ── Note CRUD handlers ────────────────────────────────────────
+
+    #[test]
+    fn handle_create_note_and_read_back() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        let params = CreateNoteParams {
+            path: "Concepts/Test Note.md".to_string(),
+            title: "Test Note".to_string(),
+            note_type: "concept".to_string(),
+            tags: vec!["alpha".to_string(), "beta".to_string()],
+            status: None,
+            source: None,
+            summary: Some("A test summary".to_string()),
+            extra: std::collections::HashMap::new(),
+            body: "Hello body".to_string(),
+        };
+
+        let created_path = handle_create_note(&mut ws, params).unwrap();
+        assert_eq!(created_path, "Concepts/Test Note.md");
+
+        let detail = handle_read_note(&ws, &created_path).unwrap();
+        assert_eq!(detail.title, "Test Note");
+        assert_eq!(detail.note_type, "concept");
+        assert_eq!(detail.tags, vec!["alpha", "beta"]);
+        assert_eq!(detail.summary.as_deref(), Some("A test summary"));
+        assert_eq!(detail.body, "Hello body");
+    }
+
+    #[test]
+    fn handle_create_note_duplicate_path_rejected() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        let params = make_create_params("Note.md", "First", "concept");
+        handle_create_note(&mut ws, params).unwrap();
+
+        let params2 = make_create_params("Note.md", "Second", "concept");
+        let result = handle_create_note(&mut ws, params2);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("Note.md"));
+    }
+
+    #[test]
+    fn handle_update_note_changes_title() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(
+            &mut ws,
+            make_create_params("Note.md", "Old Title", "concept"),
+        )
+        .unwrap();
+
+        let update = UpdateNoteParams {
+            path: "Note.md".to_string(),
+            title: Some("New Title".to_string()),
+            note_type: None,
+            tags: None,
+            status: None,
+            source: None,
+            summary: None,
+            extra: None,
+            body: None,
+        };
+        handle_update_note(&mut ws, update).unwrap();
+
+        let detail = handle_read_note(&ws, "Note.md").unwrap();
+        assert_eq!(detail.title, "New Title");
+    }
+
+    #[test]
+    fn handle_delete_note_removes_from_workspace() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("Note.md", "Doomed", "concept")).unwrap();
+
+        // handle_delete_note calls trash::delete then ws.delete_note.
+        // trash::delete works in test environments (macOS/Linux).
+        handle_delete_note(&mut ws, "Note.md", true).unwrap();
+
+        let result = handle_read_note(&ws, "Note.md");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn handle_delete_note_nonexistent() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        // Core delete_note checks notes map first
+        let result = ws.delete_note("nonexistent.md", true);
+        assert!(result.is_err());
+    }
+
+    // ── Search / Graph handlers ───────────────────────────────────
+
+    #[test]
+    fn handle_search_returns_matching_results() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        let mut p1 = make_create_params("Alpha.md", "Alpha Centauri", "concept");
+        p1.body = "Stars in the night sky".to_string();
+        handle_create_note(&mut ws, p1).unwrap();
+
+        let mut p2 = make_create_params("Beta.md", "Beta Carotene", "concept");
+        p2.body = "Orange pigment in carrots".to_string();
+        handle_create_note(&mut ws, p2).unwrap();
+
+        let results = handle_search(
+            &ws,
+            SearchParams {
+                query: "carrots".to_string(),
+                note_type: None,
+                tag: None,
+                status: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].path, "Beta.md");
+    }
+
+    #[test]
+    fn handle_get_topology_includes_created_notes() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "concept")).unwrap();
+
+        let topo = handle_get_topology(&ws);
+        let note_nodes: Vec<_> = topo
+            .nodes
+            .iter()
+            .filter(|n| n.note_type != "folder")
+            .collect();
+        assert_eq!(note_nodes.len(), 2);
+    }
+
+    #[test]
+    fn handle_get_neighbors_returns_linked() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "concept")).unwrap();
+        ws.create_link("A.md", "B.md", "related_to", None).unwrap();
+
+        let sub = handle_get_neighbors(
+            &ws,
+            NeighborsParams {
+                path: "A.md".to_string(),
+                depth: 1,
+                direction: None,
+                rel_filter: None,
+            },
+        )
+        .unwrap();
+
+        let paths: Vec<&str> = sub.nodes.iter().map(|n| n.path.as_str()).collect();
+        assert!(paths.contains(&"A.md"));
+        assert!(paths.contains(&"B.md"));
+        assert!(!sub.edges.is_empty());
+    }
+
+    // ── Link handlers ─────────────────────────────────────────────
+
+    #[test]
+    fn handle_create_link_and_list() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("Src.md", "Source", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("Tgt.md", "Target", "concept")).unwrap();
+
+        handle_create_link(
+            &mut ws,
+            LinkParams {
+                source: "Src.md".to_string(),
+                target: "Tgt.md".to_string(),
+                rel: "related_to".to_string(),
+                annotation: Some("test link".to_string()),
+            },
+        )
+        .unwrap();
+
+        let links = handle_list_links(
+            &ws,
+            ListLinksParams {
+                path: "Src.md".to_string(),
+                direction: "Outgoing".to_string(),
+                rel_filter: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target, "Tgt.md");
+        assert_eq!(links[0].rel, "related_to");
+    }
+
+    #[test]
+    fn handle_delete_link_removes_it() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "concept")).unwrap();
+        handle_create_link(
+            &mut ws,
+            LinkParams {
+                source: "A.md".to_string(),
+                target: "B.md".to_string(),
+                rel: "related_to".to_string(),
+                annotation: None,
+            },
+        )
+        .unwrap();
+
+        handle_delete_link(&mut ws, "A.md", "B.md", "related_to").unwrap();
+
+        let links = handle_list_links(
+            &ws,
+            ListLinksParams {
+                path: "A.md".to_string(),
+                direction: "Outgoing".to_string(),
+                rel_filter: None,
+            },
+        )
+        .unwrap();
+        assert!(links.is_empty());
+    }
+
+    // ── Read-only handlers ────────────────────────────────────────
+
+    #[test]
+    fn handle_get_stats_counts() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "person")).unwrap();
+
+        let stats = handle_get_stats(&ws);
+        // node_count includes folder nodes from directory hierarchy
+        assert!(stats.node_count >= 2);
+        assert!(stats.nodes_by_type.contains_key("concept"));
+        assert!(stats.nodes_by_type.contains_key("person"));
+    }
+
+    #[test]
+    fn handle_list_nodes_with_type_filter() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "person")).unwrap();
+        handle_create_note(&mut ws, make_create_params("C.md", "C", "concept")).unwrap();
+
+        let all = handle_list_nodes(
+            &ws,
+            ListNodesParams {
+                note_type: None,
+                tag: None,
+                status: None,
+            },
+        );
+        assert_eq!(all.len(), 3);
+
+        let concepts = handle_list_nodes(
+            &ws,
+            ListNodesParams {
+                note_type: Some("concept".to_string()),
+                tag: None,
+                status: None,
+            },
+        );
+        assert_eq!(concepts.len(), 2);
+    }
+
+    #[test]
+    fn handle_get_node_summary_returns_details() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        let mut params = make_create_params("Info.md", "My Info", "concept");
+        params.summary = Some("brief summary".to_string());
+        handle_create_note(&mut ws, params).unwrap();
+
+        let summary = handle_get_node_summary(&ws, "Info.md").unwrap();
+        assert_eq!(summary.path, "Info.md");
+        assert_eq!(summary.title, "My Info");
+        assert_eq!(summary.note_type, "concept");
+        assert_eq!(summary.summary.as_deref(), Some("brief summary"));
+    }
+
+    // ── Plain file handlers ───────────────────────────────────────
+
+    #[test]
+    fn handle_read_write_plain_file() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        handle_create_plain_file(&ws, "data.txt", Some("initial")).unwrap();
+        handle_write_plain_file(&ws, "data.txt", "updated content").unwrap();
+
+        let result = handle_read_plain_file(&ws, "data.txt").unwrap();
+        assert_eq!(result.body, "updated content");
+        assert!(!result.binary);
+    }
+
+    #[test]
+    fn read_plain_file_accepts_exactly_max_size() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let rel = "exactly_max.bin";
+        let f = std::fs::File::create(dir.path().join(rel)).unwrap();
+        f.set_len(MAX_PLAIN_FILE_SIZE_BYTES).unwrap();
+
+        let result = handle_read_plain_file(&ws, rel).unwrap();
+        assert_eq!(result.body.len() as u64, MAX_PLAIN_FILE_SIZE_BYTES);
+    }
+
+    #[test]
+    fn read_plain_file_rejects_one_byte_over() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let rel = "over_max.bin";
+        let f = std::fs::File::create(dir.path().join(rel)).unwrap();
+        f.set_len(MAX_PLAIN_FILE_SIZE_BYTES + 1).unwrap();
+
+        let err = handle_read_plain_file(&ws, rel).unwrap_err();
+        assert!(
+            err.contains(PLAIN_FILE_TOO_LARGE_TAG),
+            "error missing tag: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn read_csv_file_accepts_small_file() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        std::fs::write(dir.path().join("data.csv"), "a,b,c\n1,2,3\n").unwrap();
+
+        let result = handle_read_csv_file(&ws, "data.csv").unwrap();
+        assert_eq!(result.body, "a,b,c\n1,2,3\n");
+        assert!(!result.binary);
+    }
+
+    #[test]
+    fn read_csv_file_accepts_tsv() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        std::fs::write(dir.path().join("data.tsv"), "a\tb\n1\t2\n").unwrap();
+
+        let result = handle_read_csv_file(&ws, "data.tsv").unwrap();
+        assert_eq!(result.body, "a\tb\n1\t2\n");
+    }
+
+    #[test]
+    fn read_csv_file_rejects_non_csv_extension() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        std::fs::write(dir.path().join("notes.txt"), "hello").unwrap();
+
+        let err = handle_read_csv_file(&ws, "notes.txt").unwrap_err();
+        assert!(
+            err.contains("Not a CSV/TSV file"),
+            "unexpected error: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn read_csv_file_accepts_exactly_max_size() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let rel = "exactly_max.csv";
+        let f = std::fs::File::create(dir.path().join(rel)).unwrap();
+        f.set_len(MAX_CSV_FILE_SIZE_BYTES).unwrap();
+
+        let result = handle_read_csv_file(&ws, rel).unwrap();
+        assert_eq!(result.body.len() as u64, MAX_CSV_FILE_SIZE_BYTES);
+    }
+
+    #[test]
+    fn read_csv_file_rejects_one_byte_over() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let rel = "over_max.csv";
+        let f = std::fs::File::create(dir.path().join(rel)).unwrap();
+        f.set_len(MAX_CSV_FILE_SIZE_BYTES + 1).unwrap();
+
+        let err = handle_read_csv_file(&ws, rel).unwrap_err();
+        assert!(
+            err.contains(CSV_FILE_TOO_LARGE_TAG),
+            "error missing tag: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn read_csv_file_accepts_empty_file() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        std::fs::write(dir.path().join("empty.csv"), "").unwrap();
+
+        let result = handle_read_csv_file(&ws, "empty.csv").unwrap();
+        assert_eq!(result.body, "");
+        assert!(!result.binary);
+    }
+
+    #[test]
+    fn read_csv_file_flags_non_utf8_as_binary() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        // Invalid UTF-8 byte sequence.
+        std::fs::write(dir.path().join("bad.csv"), &[0xFFu8, 0xFE, 0x00]).unwrap();
+
+        let result = handle_read_csv_file(&ws, "bad.csv").unwrap();
+        assert!(result.binary);
+        assert_eq!(result.body, "");
+    }
+
+    #[test]
+    fn read_csv_file_accepts_uppercase_extension() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        std::fs::write(dir.path().join("DATA.CSV"), "a,b\n").unwrap();
+
+        let result = handle_read_csv_file(&ws, "DATA.CSV").unwrap();
+        assert_eq!(result.body, "a,b\n");
+    }
+
+    #[test]
+    fn read_csv_file_rejects_path_traversal() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let err = handle_read_csv_file(&ws, "../outside.csv").unwrap_err();
+        assert!(
+            err.contains("escapes workspace")
+                || err.contains("traversal")
+                || err.contains("outside"),
+            "expected traversal rejection, got: {}",
+            err
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_csv_file_follows_symlink() {
+        // After symlink support landed, CSVs reachable via symlinked paths
+        // (e.g., a CSV inside a symlinked directory) are explicitly supported.
+        // The 50 MB cap still applies to the resolved file. Path-traversal
+        // via `..` is still blocked by `validate_relative_path`.
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let target = dir.path().join("real.csv");
+        std::fs::write(&target, "a,b,c\n1,2,3\n").unwrap();
+        let link = dir.path().join("via_link.csv");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let result = handle_read_csv_file(&ws, "via_link.csv").unwrap();
+        assert_eq!(result.body, "a,b,c\n1,2,3\n");
+        assert!(!result.binary);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_csv_file_follows_symlink_outside_workspace() {
+        // Mirrors the user's actual case (OneDrive symlink): a `.csv` symlink
+        // inside the workspace whose target is outside the workspace root.
+        // Per the documented "total access" intent, this is supported.
+        // Threat model: workspace contents are trusted — a malicious symlink
+        // dropped into the workspace is the same attack vector as a malicious
+        // file dropped into it.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external_dir = outer.path().join("external");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external_dir).unwrap();
+
+        let target = external_dir.join("data.csv");
+        std::fs::write(&target, "x,y\n10,20\n").unwrap();
+        let ws = make_test_workspace(&workspace);
+        std::os::unix::fs::symlink(&target, workspace.join("via_external.csv")).unwrap();
+
+        let result = handle_read_csv_file(&ws, "via_external.csv").unwrap();
+        assert_eq!(result.body, "x,y\n10,20\n");
+    }
+
+    #[test]
+    fn handle_create_plain_file_exists() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        handle_create_plain_file(&ws, "file.txt", None).unwrap();
+        assert!(dir.path().join("file.txt").exists());
+
+        // Creating again should fail
+        let result = handle_create_plain_file(&ws, "file.txt", None);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("already exists"));
+    }
+
+    #[test]
+    fn handle_move_plain_file_relocates() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        handle_create_plain_file(&ws, "old.txt", Some("payload")).unwrap();
+        handle_move_plain_file(&ws, "old.txt", "subdir/new.txt").unwrap();
+
+        assert!(!dir.path().join("old.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("subdir/new.txt")).unwrap(),
+            "payload"
+        );
+    }
+
+    // ── Move / folder handlers ────────────────────────────────────
+
+    #[test]
+    fn handle_move_note_rewrites_backlinks() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("A.md", "A", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("B.md", "B", "concept")).unwrap();
+        // B links to A
+        ws.create_link("B.md", "A.md", "related_to", None).unwrap();
+
+        let result = handle_move_note(&mut ws, "A.md", "Moved/A.md").unwrap();
+        assert_eq!(result.new_path, "Moved/A.md");
+
+        // B's link should have been rewritten to point to the new path
+        let b_detail = handle_read_note(&ws, "B.md").unwrap();
+        let targets: Vec<&str> = b_detail.links.iter().map(|l| l.target.as_str()).collect();
+        assert!(targets.contains(&"Moved/A.md"));
+        assert!(result.rewritten_paths.contains(&"B.md".to_string()));
+    }
+
+    #[test]
+    fn handle_delete_folder_removes_contents() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = make_test_workspace(dir.path());
+
+        handle_create_note(&mut ws, make_create_params("Sub/One.md", "One", "concept")).unwrap();
+        handle_create_note(&mut ws, make_create_params("Sub/Two.md", "Two", "concept")).unwrap();
+
+        let result = handle_delete_folder(&mut ws, "Sub", true).unwrap();
+        assert_eq!(result.deleted_paths.len(), 2);
+
+        // Both notes should be gone
+        assert!(handle_read_note(&ws, "Sub/One.md").is_err());
+        assert!(handle_read_note(&ws, "Sub/Two.md").is_err());
+    }
+
+    // ── Error paths ───────────────────────────────────────────────
+
+    #[test]
+    fn handle_read_note_missing() {
+        let dir = TempDir::new().unwrap();
+        let ws = make_test_workspace(dir.path());
+
+        let result = handle_read_note(&ws, "nonexistent.md");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("nonexistent.md"));
+    }
+
+    #[test]
+    fn handle_open_workspace_nonexistent_creates() {
+        let dir = TempDir::new().unwrap();
+        let fresh = dir.path().join("brand_new");
+        // open_or_init should create and initialize the workspace
+        let (ws, info) = handle_open_workspace(fresh.to_str().unwrap()).unwrap();
+        assert!(info.node_count == 0 || info.node_count >= 0); // just verifying it succeeds
+        assert!(ws.root.exists());
+        assert!(fresh.join(".brainmap").exists());
+    }
+
+    // ── Path validation ───────────────────────────────────────────
+
+    #[test]
+    fn validate_relative_path_rejects_traversal() {
+        let dir = TempDir::new().unwrap();
+        let result = validate_relative_path(dir.path(), "../etc/passwd");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("escapes workspace root"));
+    }
+
+    #[test]
+    fn validate_relative_path_accepts_normal() {
+        let dir = TempDir::new().unwrap();
+        let result = validate_relative_path(dir.path(), "Concepts/Note.md");
+        assert!(result.is_ok());
+        let resolved = result.unwrap();
+        assert!(resolved.starts_with(dir.path()));
+        assert!(resolved.ends_with("Concepts/Note.md"));
+    }
+
+    #[test]
+    fn validate_relative_path_rejects_absolute() {
+        let dir = TempDir::new().unwrap();
+        let result = validate_relative_path(dir.path(), "/etc/passwd");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("must be relative"));
+    }
+
+    // ── Symlink handling ──────────────────────────────────────────
+
+    /// Helper that mirrors the structure of `sample_note` in workspace.rs::tests.
+    #[cfg(unix)]
+    fn write_test_note(path: &std::path::Path, id: &str, title: &str) {
+        let body = format!(
+            r#"---
+id: "{id}"
+title: "{title}"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15
+---
+Body.
+"#
+        );
+        std::fs::write(path, body).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_folder_on_symlink_removes_only_link() {
+        // Layout: a workspace with a symlink to an external dir holding a note.
+        // After `handle_delete_folder("linked", true)` the symlink entry is gone
+        // but the external file MUST still exist.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("workspace");
+        let external = outer.path().join("external");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        write_test_note(
+            &external.join("ext.md"),
+            "550e8400-e29b-41d4-a716-446655440100",
+            "External",
+        );
+        // Init workspace BEFORE creating the symlink so .brainmap exists,
+        // then create the link and re-open so the note is indexed.
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("linked")).unwrap();
+        let mut ws = Workspace::open(&workspace).unwrap();
+        assert!(
+            ws.notes
+                .contains_key(&brainmap_core::model::RelativePath::new("linked/ext.md")),
+            "indexed notes: {:?}",
+            ws.notes.keys().collect::<Vec<_>>()
+        );
+
+        let result = handle_delete_folder(&mut ws, "linked", true).unwrap();
+        assert_eq!(result.deleted_paths, vec!["linked/ext.md".to_string()]);
+
+        // Symlink itself is gone.
+        assert!(
+            std::fs::symlink_metadata(workspace.join("linked")).is_err(),
+            "symlink should be removed"
+        );
+        // External target's content is untouched.
+        assert!(
+            external.join("ext.md").exists(),
+            "external target file must NOT be deleted"
+        );
+        // Workspace state forgot the symlinked note.
+        assert!(!ws
+            .notes
+            .contains_key(&brainmap_core::model::RelativePath::new("linked/ext.md")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_folder_with_inner_symlink_unhooks_link_only() {
+        // Layout:
+        //   workspace/parent/inner_link -> external_target/
+        //   workspace/parent/foo.md
+        // delete_folder("parent") removes parent/ and the link inside, but leaves external_target intact.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("workspace");
+        let external = outer.path().join("external_target");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        std::fs::write(external.join("preserved.txt"), b"do not delete").unwrap();
+
+        Workspace::open_or_init(&workspace).unwrap();
+        std::fs::create_dir(workspace.join("parent")).unwrap();
+        write_test_note(
+            &workspace.join("parent/foo.md"),
+            "550e8400-e29b-41d4-a716-446655440101",
+            "Foo",
+        );
+        std::os::unix::fs::symlink(&external, workspace.join("parent/inner_link")).unwrap();
+        let mut ws = Workspace::open(&workspace).unwrap();
+
+        let result = handle_delete_folder(&mut ws, "parent", true).unwrap();
+        assert!(result.deleted_paths.contains(&"parent/foo.md".to_string()));
+
+        // External target's content untouched.
+        assert!(external.join("preserved.txt").exists());
+        // The inner link entry is removed (whole parent dir likely cleaned up).
+        assert!(std::fs::symlink_metadata(workspace.join("parent/inner_link")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_files_includes_symlinked_dir_contents() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir_all(external.join("sub")).unwrap();
+        write_test_note(
+            &external.join("a.md"),
+            "550e8400-e29b-41d4-a716-446655440102",
+            "A",
+        );
+        write_test_note(
+            &external.join("sub/b.md"),
+            "550e8400-e29b-41d4-a716-446655440103",
+            "B",
+        );
+
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("external_link")).unwrap();
+        let ws = Workspace::open(&workspace).unwrap();
+
+        let files = handle_list_workspace_files(&ws);
+        assert!(
+            files.contains(&"external_link/a.md".to_string()),
+            "files: {:?}",
+            files
+        );
+        assert!(
+            files.contains(&"external_link/sub/b.md".to_string()),
+            "files: {:?}",
+            files
+        );
+
+        let symlinks = handle_list_workspace_symlinks(&ws);
+        assert_eq!(symlinks, vec!["external_link".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_files_breaks_symlink_cycles() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        std::fs::create_dir(&workspace).unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        // Symlink in the workspace pointing at the workspace itself — perfect cycle.
+        std::os::unix::fs::symlink(&workspace, workspace.join("loop")).unwrap();
+
+        let ws = Workspace::open(&workspace).unwrap();
+        // If cycle detection is broken this would never terminate.
+        let files = handle_list_workspace_files(&ws);
+        let symlinks = handle_list_workspace_symlinks(&ws);
+        // No regular files in the workspace; the loop directory should appear once.
+        assert!(files.is_empty(), "files: {:?}", files);
+        assert_eq!(symlinks, vec!["loop".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_folder_with_inner_symlink_preserves_tracked_notes_at_target() {
+        // Layout:
+        //   workspace/parent/inner_link -> external_target/
+        //   external_target/note.md  (a tracked BrainMap note)
+        // delete_folder("parent") removes parent/, including inner_link, but
+        // MUST leave external_target/note.md intact on disk. The note's graph
+        // entry (keyed under "parent/inner_link/note.md") is detached.
+        //
+        // Regression test for code-review finding #5: the regular delete
+        // branch was using `ws.delete_note` for notes whose absolute path
+        // crossed an inner symlink, which trashed the target file.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("workspace");
+        let external = outer.path().join("external_target");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        write_test_note(
+            &external.join("note.md"),
+            "550e8400-e29b-41d4-a716-446655440200",
+            "External Note",
+        );
+
+        Workspace::open_or_init(&workspace).unwrap();
+        std::fs::create_dir(workspace.join("parent")).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("parent/inner_link")).unwrap();
+        let mut ws = Workspace::open(&workspace).unwrap();
+        // Sanity: the note should be indexed under the symlink-prefixed path.
+        assert!(ws.notes.contains_key(&brainmap_core::model::RelativePath::new(
+            "parent/inner_link/note.md"
+        )));
+
+        let _ = handle_delete_folder(&mut ws, "parent", true).unwrap();
+
+        // The parent dir is gone (link entry inside it removed too).
+        assert!(!workspace.join("parent").exists());
+        // The external target's file MUST survive — this is the bug surface.
+        assert!(
+            external.join("note.md").exists(),
+            "external target's tracked note must NOT be deleted via the inner symlink"
+        );
+        // Workspace state forgot the symlinked note.
+        assert!(!ws.notes.contains_key(&brainmap_core::model::RelativePath::new(
+            "parent/inner_link/note.md"
+        )));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_folder_with_internal_symlink_cycle() {
+        // Layout:
+        //   ws/a/link_to_b -> ../b/
+        //   ws/b/file.txt
+        // delete_folder("a") removes a/, including the link entry inside it,
+        // but does not touch b/file.txt.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(workspace.join("a")).unwrap();
+        std::fs::create_dir(workspace.join("b")).unwrap();
+        std::fs::write(workspace.join("b/file.txt"), b"keep me").unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink("../b", workspace.join("a/link_to_b")).unwrap();
+
+        let mut ws = Workspace::open(&workspace).unwrap();
+        let _ = handle_delete_folder(&mut ws, "a", true).unwrap();
+
+        // The 'a' dir, including the symlink entry, is gone.
+        assert!(!workspace.join("a").exists());
+        // 'b' and its file survive.
+        assert!(workspace.join("b/file.txt").exists());
     }
 }

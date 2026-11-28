@@ -35,9 +35,18 @@ start() {
   local workspace="${1:-}"
   local temp_workspace=""
   if [ -z "$workspace" ]; then
-    # Copy seed/ to a temp directory
-    temp_workspace=$(mktemp -d /tmp/brainmap-e2e-isolated-ws-XXXXXX)
+    # Copy seed/ + seed-external/ to a temp container directory.
+    # Layout: <container>/seed/ (workspace) + <container>/seed-external/ (target of
+    # seed/External-Linked relative symlink). Two-level layout preserves the
+    # relative symlink target across the copy.
+    local container
+    container=$(mktemp -d /tmp/brainmap-e2e-isolated-ws-XXXXXX)
+    temp_workspace="$container/seed"
+    mkdir -p "$temp_workspace"
     cp -R "$REPO_ROOT/seed/." "$temp_workspace/"
+    if [ -d "$REPO_ROOT/seed-external" ]; then
+      cp -R "$REPO_ROOT/seed-external" "$container/seed-external"
+    fi
     workspace="$temp_workspace"
     echo "$temp_workspace" > "$WORKSPACE_FILE"
     echo "Using temp workspace: $temp_workspace"
@@ -131,13 +140,25 @@ stop() {
 
   rm -f "$PID_FILE"
 
-  # Clean up temp workspace if we created one
+  # Clean up temp workspace if we created one. The workspace path is
+  # `<container>/seed`; remove the container so seed-external/ also goes.
   if [ -f "$WORKSPACE_FILE" ]; then
     local temp_ws
     temp_ws=$(cat "$WORKSPACE_FILE")
     if [ -n "$temp_ws" ] && [ -d "$temp_ws" ]; then
-      rm -rf "$temp_ws"
-      echo "Cleaned up temp workspace: $temp_ws"
+      local container
+      container=$(dirname "$temp_ws")
+      # Sanity check: only remove dirs we created via mktemp.
+      case "$container" in
+        /tmp/brainmap-e2e-isolated-ws-*)
+          rm -rf "$container"
+          echo "Cleaned up temp workspace: $temp_ws"
+          ;;
+        *)
+          rm -rf "$temp_ws"
+          echo "Cleaned up temp workspace: $temp_ws"
+          ;;
+      esac
     fi
     rm -f "$WORKSPACE_FILE"
   fi

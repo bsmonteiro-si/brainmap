@@ -13,7 +13,9 @@ fn seed_path() -> PathBuf {
 }
 
 static SEED_WORKSPACE: LazyLock<Mutex<Workspace>> = LazyLock::new(|| {
-    Mutex::new(Workspace::open(&seed_path()).expect("seed workspace should open without fatal errors"))
+    Mutex::new(
+        Workspace::open(&seed_path()).expect("seed workspace should open without fatal errors"),
+    )
 });
 
 #[test]

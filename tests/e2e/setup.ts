@@ -46,9 +46,22 @@ export async function setup(): Promise<void> {
   // 1. Clean up stale socket files from previous runs
   cleanStaleFiles();
 
-  // 2. Copy seed/ to a temp directory
-  tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "brainmap-e2e-"));
+  // 2. Copy seed/ to a temp directory.
+  //
+  // Layout:
+  //   /tmp/brainmap-e2e-XXXX/seed/           ← workspace (this is what we open)
+  //   /tmp/brainmap-e2e-XXXX/seed-external/  ← target of seed/External-Linked symlink
+  //
+  // The two-level layout preserves the relative symlink target
+  // `seed/External-Linked -> ../seed-external/Linked-Notes`, which would
+  // otherwise be broken when seed/ is copied into a flat temp dir.
+  const tempContainer = fs.mkdtempSync(path.join(os.tmpdir(), "brainmap-e2e-"));
+  tempWorkspaceDir = path.join(tempContainer, "seed");
   fs.cpSync(SEED_DIR, tempWorkspaceDir, { recursive: true });
+  const seedExternalSrc = path.join(REPO_ROOT, "seed-external");
+  if (fs.existsSync(seedExternalSrc)) {
+    fs.cpSync(seedExternalSrc, path.join(tempContainer, "seed-external"), { recursive: true });
+  }
   console.log(`[e2e] Test workspace: ${tempWorkspaceDir}`);
 
   // 3. Ensure logs directory exists
@@ -190,9 +203,10 @@ export async function teardown(): Promise<void> {
     logStream = null;
   }
 
-  // Clean up temp workspace
+  // Clean up temp workspace (remove the parent container so seed-external/ also goes)
   if (tempWorkspaceDir && fs.existsSync(tempWorkspaceDir)) {
-    fs.rmSync(tempWorkspaceDir, { recursive: true, force: true });
+    const container = path.dirname(tempWorkspaceDir);
+    fs.rmSync(container, { recursive: true, force: true });
     console.log(`[e2e] Cleaned up temp workspace: ${tempWorkspaceDir}`);
   }
 

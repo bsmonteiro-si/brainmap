@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# Rebuilds and reinstalls BrainMap.app in the background after a commit or
+# merge on main. post-merge is a symlink to this file. A reset, rebase, or
+# stash does not run it; the next commit picks those changes up.
+#
+# Whether anything that ships in the app changed is decided by
+# scripts/install-app.sh --if-changed. This hook never fails or delays the
+# git operation.
+#
+# Opt out for one command with BRAINMAP_SKIP_APP_INSTALL=1.
+
+[ "${BRAINMAP_SKIP_APP_INSTALL:-0}" = "1" ] && exit 0
+[ "$(uname)" = "Darwin" ] || exit 0
+
+# Linked worktrees, such as agent worktrees, never trigger a build.
+git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+[ "$(cd "$git_dir" && pwd -P)" = "$(cd "$common_dir" && pwd -P)" ] || exit 0
+
+[ "$(git symbolic-ref --quiet --short HEAD 2>/dev/null)" = "main" ] || exit 0
+
+repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+
+# Git exports GIT_DIR, GIT_INDEX_FILE, and friends to hooks. The build runs
+# git in other directories, so it must not inherit them.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+"$repo_root/scripts/install-app.sh" --background --if-changed >/dev/null 2>&1 || true
+exit 0

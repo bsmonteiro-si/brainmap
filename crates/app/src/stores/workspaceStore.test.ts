@@ -9,6 +9,7 @@ const mockApi = {
   getStats: vi.fn(),
   getGraphTopology: vi.fn(),
   listWorkspaceFiles: vi.fn(),
+  listWorkspaceSymlinks: vi.fn(),
 };
 
 vi.mock("../api/bridge", () => ({
@@ -18,6 +19,7 @@ vi.mock("../api/bridge", () => ({
 describe("refreshSegment", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockApi.listWorkspaceSymlinks.mockResolvedValue([]);
     // Reset stores to a known state
     useWorkspaceStore.setState({
       info: { name: "Test", root: "/test", node_count: 5, edge_count: 3 },

@@ -37,6 +37,15 @@ You are reviewing Rust code for BrainMap, a knowledge graph tool. Your job is to
 - Are test names descriptive of the scenario being tested?
 - Is there duplication across tests that should be extracted into helpers?
 
+**Flag these anti-patterns (should-fix severity):**
+- CSS class selectors in test queries (`.tag-pill`, `.my-class`) — must use `getByRole`/`getByLabelText`/`getByText`
+- Ad-hoc `vi.mock("../../stores/someStore")` with hand-typed objects — must use `createMockStore` from `test-utils/storeMocks.ts`
+- MCP tool tests that only assert `result["success"] == true` without verifying response structure (field presence, types, arrays)
+- New Tauri handlers in `handlers.rs` without corresponding test functions
+- New `TauriBridge` methods without a contract test in `apiBridge.contract.test.ts`
+- Shared mutable workspace state across tests (e.g., `LazyLock<Mutex<Workspace>>` for write tests) — each mutating test must use its own `TempDir`
+- Exact-value assertions where structural assertions suffice (exact tag vec ordering, exact JSON string matching)
+
 ### 5. Serialization and API Surface
 - Do JSON output structures have all fields needed by AI consumers?
 - Are `skip_serializing_if` attributes used for optional fields?

@@ -2,6 +2,41 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Installed App Auto-Update (macOS)
+
+- **`scripts/install-app.sh`** builds a release bundle from the working tree and installs it as `/Applications/BrainMap.app`. The swap is a rename, so a failed build or a failed copy leaves the previous app in place, and an interrupted swap is repaired on the next run.
+- **`post-commit` and `post-merge` hooks** in `.githooks/` refresh the app in the background after every commit or merge on `main`. The hooks skip agent worktrees and other branches, and never delay or fail the git operation.
+- **Content fingerprint**: `--if-changed` rebuilds only when the files under `crates/app`, `crates/core`, the root `Cargo.toml`, or the app's `Cargo.lock` differ from what was last installed, so docs-only commits cost nothing. Uncommitted changes are part of the build, which keeps the installed app identical to what dev mode runs.
+- **Single-flight with coalescing** through `lockf`: hook requests that arrive during a build collapse into one follow-up check, including after a failed build.
+- **`--status`** reports what is installed against the current source.
+- **No duplicate entries in the Apps view**: the bundle is removed from `target/` on every exit, because macOS lists every `.app` bundle on disk.
+- **Release build fix**: the release-only `mcp-noop` plugin registration in `lib.rs` did not compile (`E0283`, config type could not be inferred). It now names the config type explicitly.
+- **Install skips `tsc`**: the bundle is produced with `vite build` only, so type errors do not block installing the app.
+- **Tests**: `scripts/install-app.test.sh` exercises the script and the hooks against throwaway repositories with a stubbed build, and is the first step of `check.sh` on macOS.
+
+## Symlink Support
+
+- **File tree follows symlinks**: a symlinked directory inside the workspace appears in the file tree with a small arrow overlay icon (lower-right corner of the folder icon, IntelliJ-style). Expanding it shows its contents under the in-workspace symlink prefix. Cycle detection via canonical-path tracking; broken symlinks are skipped with a `tracing::warn!` log entry.
+- **Graph indexer follows symlinks** with canonical-path dedup: when the same canonical file is reachable via multiple relative paths (e.g., an in-workspace symlink aliasing existing content), only one entry enters the graph. Tiebreak: shortest component count, then lexicographic.
+- **Watcher**: out-of-workspace symlink targets get an additional recursive watch; events fired under the canonical target are rewritten to the in-workspace symlink prefix before processing. Longest-prefix-first matching for nested symlinks.
+- **Delete semantics**: deleting a folder that *is* a symlink removes only the link entry. The target's contents are preserved. New `Workspace::detach_note` updates in-memory graph + index without touching disk; `delete_remaining_files_recursive` was tightened to remove inner symlink entries via `fs::remove_file` (never recurses into the target).
+- **CSV reader follows symlinks**: `handle_read_csv_file` previously rejected symlinks as a path-traversal hardening. With workspace-wide symlink support, this would block legitimate access to CSVs inside symlinked directories, so the rejection was removed. Path-traversal via `..` is still blocked by `validate_relative_path`. The 50 MB cap still applies to the resolved file.
+- **`import_files` still skips symlinks** (importing copies rather than aliases is the documented behavior of that tool).
+- **Watcher escape hatch**: `BRAINMAP_DISABLE_SYMLINK_WATCH=1` skips the extra recursive watches on out-of-workspace symlink targets. Users on hydrate-on-demand filesystems (OneDrive placeholders, Dropbox smart-sync) can opt out if `notify::watch()` registration stalls during workspace open. The file tree and graph still follow symlinks; only live updates inside the target are disabled.
+- **New Tauri command**: `list_workspace_symlinks` returns workspace-relative paths of symlinked directories. Frontend stores these in `useGraphStore.workspaceSymlinks: Set<string>` and passes them to `buildTree` for icon overlay rendering. Refreshed on full topology reload only — runtime-created symlinks won't show their icon until reload.
+- **Seed fixture**: `seed/External-Linked` is a relative symlink to `../seed-external/Linked-Notes/` (a directory checked into the repo as a sibling of `seed/`). On macOS / Linux git clones this materializes as a real symlink (`mode 120000`). On Windows clones without `core.symlinks=true` it materializes as a regular file containing the target text. The walker skips it via the broken-symlink path and the app continues without crashing.
+- **Known limitations**: (1) multi-segment workspaces with watches whose canonical targets overlap can deliver the same event twice; (2) symlinks created at runtime (e.g., via Finder while the app is running) won't show their icon until the workspace is reloaded.
+
+## CSV / TSV Viewer
+
+- **Dedicated `"csv"` tab kind** for `.csv` and `.tsv` files, opened via the custom-tab pattern (see `docs/extension-guides/add-file-type-editor.md`).
+- **Text view (default)**: raw file content in a plain `<pre>` block. Instant load; no markdown pipeline, no syntax tree iteration.
+- **Data view (opt-in)**: virtualized table via `@tanstack/react-virtual` with sortable columns (click header cycles `asc → desc → none`), per-column substring filter inputs (150 ms debounced), sticky header, 180 px fixed columns with ellipsis + hover tooltip, and a "Treat first row as header" checkbox for CSVs with preamble metadata lines.
+- **PapaParse in worker mode** keeps the main thread responsive during parse. Module-level LRU cache (last 3 paths) so tab switches + reopens within a session are free.
+- **Dedicated 50 MB cap** via `handle_read_csv_file` Rust command (separate from the 5 MB generic plain-file cap) with a `CSV_FILE_TOO_LARGE` tagged error surfaced as the shared `PlainFileErrorPlaceholder`.
+- **Security**: server-side extension check and symlink rejection in `handle_read_csv_file` so the higher cap cannot be used to read arbitrary files.
+- **Non-markdown plain files** (`.log`, `.txt`, `.json`, etc.) now render via `MarkdownEditor raw={true}` with `MarkdownPreview` skipped, preventing the main-thread freeze that occurred when `remark-gfm` / `rehype-raw` tried to parse large non-markdown content as markdown.
+
 ## Full Drag-and-Drop Support
 
 - **Inbound file drops (Finder → app)**: Drag files from Finder into BrainMap to import them into the workspace root. Uses Tauri's native `onDragDropEvent` API with `dragDropEnabled: true`. Shows a visual overlay during drag-over.

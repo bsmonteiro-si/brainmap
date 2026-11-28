@@ -120,7 +120,7 @@ export function TabBar() {
     if (tab.kind === "untitled") {
       useGraphStore.getState().selectNode(null);
       useEditorStore.getState().activateUntitledTab(path);
-    } else if (tab.kind === "pdf" || tab.kind === "excalidraw" || tab.kind === "canvas" || tab.kind === "image" || tab.kind === "video") {
+    } else if (tab.kind === "pdf" || tab.kind === "excalidraw" || tab.kind === "canvas" || tab.kind === "image" || tab.kind === "video" || tab.kind === "csv") {
       useGraphStore.getState().selectNode(null);
       useTabStore.getState().activateTab(path);
       useEditorStore.getState().clearForCustomTab();
@@ -164,7 +164,7 @@ export function TabBar() {
 
     // PDF tabs are never dirty — just close
     // Excalidraw tabs save via unmount cleanup in ExcalidrawEditor
-    if (tab && (tab.kind === "pdf" || tab.kind === "excalidraw" || tab.kind === "canvas" || tab.kind === "image" || tab.kind === "video")) {
+    if (tab && (tab.kind === "pdf" || tab.kind === "excalidraw" || tab.kind === "canvas" || tab.kind === "image" || tab.kind === "video" || tab.kind === "csv")) {
       closeTabAndNavigateNext(id);
       return;
     }
@@ -232,7 +232,7 @@ export function TabBar() {
           key={tab.id}
           role="tab"
           aria-selected={tab.id === activeTabId}
-          className={`tab-item${tab.id === activeTabId ? " tab-item--active" : ""}${dragTabId === tab.id ? " tab-item--dragging" : ""}${dropTargetId === tab.id ? " tab-item--drop-target" : ""}${tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" ? ` tab-item--${tab.kind}` : ""}`}
+          className={`tab-item${tab.id === activeTabId ? " tab-item--active" : ""}${dragTabId === tab.id ? " tab-item--dragging" : ""}${dropTargetId === tab.id ? " tab-item--drop-target" : ""}${tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "csv" ? ` tab-item--${tab.kind}` : ""}`}
           draggable
           onClick={() => handleActivate(tab.id)}
           onAuxClick={(e) => handleAuxClick(e, tab.id)}
@@ -245,12 +245,13 @@ export function TabBar() {
           title={tab.kind === "untitled" ? tab.title : tab.path}
         >
           <NoteTypeIcon noteType={tab.kind === "untitled" ? undefined : (tab.noteType ?? undefined)} fileName={tab.kind === "untitled" ? undefined : tab.path?.split("/").pop()} size={14} />
-          <span className="tab-title">{(tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "image") ? tab.title.replace(/\.[^.]+$/, "") : tab.title}</span>
+          <span className="tab-title">{(tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "image" || tab.kind === "csv") ? tab.title.replace(/\.[^.]+$/, "") : tab.title}</span>
           {tab.kind === "canvas" && <span className="tab-ext-badge tab-ext-badge--canvas">.canvas</span>}
           {tab.kind === "excalidraw" && <span className="tab-ext-badge tab-ext-badge--excalidraw">.excalidraw</span>}
           {tab.kind === "pdf" && <span className="tab-ext-badge tab-ext-badge--pdf">.pdf</span>}
           {tab.kind === "image" && <span className="tab-ext-badge tab-ext-badge--image">{tab.title.match(/\.[^.]+$/)?.[0] ?? ""}</span>}
-          {(tab.id === activeTabId && tab.kind !== "excalidraw" && tab.kind !== "pdf" && tab.kind !== "canvas" && tab.kind !== "image" && tab.kind !== "video" ? editorIsDirty : tab.isDirty) && <span className="tab-dirty-dot" />}
+          {tab.kind === "csv" && <span className="tab-ext-badge tab-ext-badge--csv">{tab.title.match(/\.[^.]+$/)?.[0] ?? ".csv"}</span>}
+          {(tab.id === activeTabId && tab.kind !== "excalidraw" && tab.kind !== "pdf" && tab.kind !== "canvas" && tab.kind !== "image" && tab.kind !== "video" && tab.kind !== "csv" ? editorIsDirty : tab.isDirty) && <span className="tab-dirty-dot" />}
           <button
             className="tab-close"
             onClick={(e) => handleClose(e, tab.id)}

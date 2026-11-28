@@ -26,7 +26,11 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
     for entry in std::fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
         let dest_path = dst.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let ftype = entry.file_type().unwrap();
+        if ftype.is_symlink() {
+            continue;
+        }
+        if ftype.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path);
         } else {
             std::fs::copy(entry.path(), &dest_path).unwrap();
@@ -63,10 +67,10 @@ fn test_list_resources_includes_all_notes() {
 
     let result = mcp.list_resources_sync().unwrap();
 
-    // graph + config + all notes (seed has ~34 notes)
+    // 30+ seed notes + graph resource + config resource
     assert!(
-        result.resources.len() >= 32,
-        "expected at least 32 resources, got {}",
+        result.resources.len() >= 30 + 2,
+        "expected at least 32 resources (30+ notes + graph + config), got {}",
         result.resources.len()
     );
 

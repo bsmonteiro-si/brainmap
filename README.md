@@ -58,6 +58,24 @@ Directory structure provides implicit parent-child relationships. The core libra
 cargo build
 ```
 
+### Install the Desktop App (macOS)
+
+```bash
+(cd crates/app && npm install)
+./scripts/install-app.sh
+```
+
+This builds a release bundle from the working tree, uncommitted changes included, and installs it as `/Applications/BrainMap.app`, where it shows up in the Apps view like any other application. Use `--status` to see whether the installed app matches the current source.
+
+To keep the installed app current, activate the git hooks that rebuild it in the background after every commit or merge on `main` that changes the app's source:
+
+```bash
+ln -sf ../../.githooks/post-commit .git/hooks/post-commit
+ln -sf ../../.githooks/post-commit .git/hooks/post-merge
+```
+
+Build logs are written to `~/.brainmap/app-install/install.log`.
+
 ### Initialize a Workspace
 
 ```bash

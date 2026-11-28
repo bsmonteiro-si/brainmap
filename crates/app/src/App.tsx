@@ -127,7 +127,7 @@ function App() {
           const activeCanvasPath = useUIStore.getState().activeCanvasPath;
           for (const filePath of event.added_files) {
             const tab = tabStore.getTab(filePath);
-            if (tab && (tab.kind === "canvas" || tab.kind === "excalidraw")) {
+            if (tab && (tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "csv")) {
               useUIStore.getState().bumpTabReloadKey(filePath);
             }
             // Also check the left-panel canvas (opened via openCanvasInPanel, not as a tab)
@@ -188,7 +188,7 @@ function App() {
 
         // Custom editor tabs — unmount cleanup handles saving; just close
         const closingTab = useTabStore.getState().getTab(closingId);
-        if (closingTab?.kind === "excalidraw" || closingTab?.kind === "canvas" || closingTab?.kind === "image" || closingTab?.kind === "video") {
+        if (closingTab?.kind === "excalidraw" || closingTab?.kind === "canvas" || closingTab?.kind === "image" || closingTab?.kind === "video" || closingTab?.kind === "csv") {
           closeTabAndNavigateNext(closingId);
           return;
         }
@@ -222,8 +222,8 @@ function App() {
           });
         } else {
           const tab = tabId ? useTabStore.getState().getTab(tabId) : null;
-          if (tab?.kind === "image" || tab?.kind === "video") {
-            // Images and videos are read-only — no-op
+          if (tab?.kind === "image" || tab?.kind === "video" || tab?.kind === "csv") {
+            // Images, videos, and CSVs are read-only — no-op
           } else if (tab?.kind === "excalidraw") {
             window.dispatchEvent(new CustomEvent("excalidraw:save", { detail: tab.path }));
           } else if (tab?.kind === "canvas") {

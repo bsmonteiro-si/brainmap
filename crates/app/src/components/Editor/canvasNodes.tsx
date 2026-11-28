@@ -526,6 +526,10 @@ function CanvasFileNodeInner({ id, data, selected }: NodeProps) {
       const fileName = filePath.split("/").pop() ?? filePath;
       useTabStore.getState().openTab(filePath, "video", fileName, null);
       useEditorStore.getState().clearForCustomTab();
+    } else if (lp.endsWith(".csv") || lp.endsWith(".tsv")) {
+      const fileName = filePath.split("/").pop() ?? filePath;
+      useTabStore.getState().openTab(filePath, "csv", fileName, null);
+      useEditorStore.getState().clearForCustomTab();
     } else {
       useGraphStore.getState().selectNode(null);
       useEditorStore.getState().openPlainFile(filePath);

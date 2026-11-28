@@ -153,7 +153,12 @@ impl Index {
         Ok(())
     }
 
-    pub fn remove_edge(&self, source: &RelativePath, target: &RelativePath, rel: &str) -> Result<()> {
+    pub fn remove_edge(
+        &self,
+        source: &RelativePath,
+        target: &RelativePath,
+        rel: &str,
+    ) -> Result<()> {
         self.conn.execute(
             "DELETE FROM edges WHERE source = ?1 AND target = ?2 AND rel = ?3",
             params![source.as_str(), target.as_str(), rel],
@@ -185,8 +190,10 @@ impl Index {
 
         let mut stmt = self.conn.prepare(&sql)?;
 
-        let params: Vec<&dyn rusqlite::types::ToSql> =
-            param_values.iter().map(|v| v as &dyn rusqlite::types::ToSql).collect();
+        let params: Vec<&dyn rusqlite::types::ToSql> = param_values
+            .iter()
+            .map(|v| v as &dyn rusqlite::types::ToSql)
+            .collect();
 
         let results = stmt
             .query_map(params.as_slice(), |row| {
@@ -205,9 +212,9 @@ impl Index {
     }
 
     pub fn backlinks(&self, path: &RelativePath) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT source, rel FROM edges WHERE target = ?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT source, rel FROM edges WHERE target = ?1")?;
 
         let results = stmt
             .query_map(params![path.as_str()], |row| {
@@ -234,7 +241,11 @@ impl Index {
     }
 
     pub fn rebuild(&self, notes: &[(&Note, i64)], edges: &[Edge]) -> Result<()> {
-        debug!(note_count = notes.len(), edge_count = edges.len(), "rebuilding search index");
+        debug!(
+            note_count = notes.len(),
+            edge_count = edges.len(),
+            "rebuilding search index"
+        );
         let tx = self.conn.unchecked_transaction()?;
 
         tx.execute_batch(
@@ -341,7 +352,11 @@ mod tests {
     #[test]
     fn test_add_and_search() {
         let idx = Index::open_in_memory().unwrap();
-        let note = make_test_note("test.md", "Causality", "Causality is the study of cause and effect.");
+        let note = make_test_note(
+            "test.md",
+            "Causality",
+            "Causality is the study of cause and effect.",
+        );
         idx.add_note(&note, 1000).unwrap();
 
         let results = idx.search("causality", &SearchFilters::default()).unwrap();
@@ -385,6 +400,8 @@ mod tests {
 
         assert!(!idx.is_stale(&note.path, 1000).unwrap());
         assert!(idx.is_stale(&note.path, 2000).unwrap());
-        assert!(idx.is_stale(&RelativePath::new("missing.md"), 1000).unwrap());
+        assert!(idx
+            .is_stale(&RelativePath::new("missing.md"), 1000)
+            .unwrap());
     }
 }

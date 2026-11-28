@@ -19,8 +19,7 @@ pub struct LogConfig<'a> {
 }
 
 fn make_env_filter(default_level: &str) -> EnvFilter {
-    EnvFilter::try_from_env("BRAINMAP_LOG")
-        .unwrap_or_else(|_| EnvFilter::new(default_level))
+    EnvFilter::try_from_env("BRAINMAP_LOG").unwrap_or_else(|_| EnvFilter::new(default_level))
 }
 
 /// Initialize the global tracing subscriber.
@@ -34,7 +33,11 @@ pub fn init_logging(config: &LogConfig) -> Option<WorkerGuard> {
         // File + JSON stderr (MCP serve mode)
         (Some(dir), true, true) => {
             if let Err(e) = std::fs::create_dir_all(dir) {
-                eprintln!("warning: could not create log directory {}: {}", dir.display(), e);
+                eprintln!(
+                    "warning: could not create log directory {}: {}",
+                    dir.display(),
+                    e
+                );
             }
             let file_appender = tracing_appender::rolling::daily(dir, "brainmap.log");
             let (non_blocking, g) = tracing_appender::non_blocking(file_appender);
@@ -58,7 +61,11 @@ pub fn init_logging(config: &LogConfig) -> Option<WorkerGuard> {
         // File + human stderr
         (Some(dir), true, false) => {
             if let Err(e) = std::fs::create_dir_all(dir) {
-                eprintln!("warning: could not create log directory {}: {}", dir.display(), e);
+                eprintln!(
+                    "warning: could not create log directory {}: {}",
+                    dir.display(),
+                    e
+                );
             }
             let file_appender = tracing_appender::rolling::daily(dir, "brainmap.log");
             let (non_blocking, g) = tracing_appender::non_blocking(file_appender);
@@ -106,7 +113,11 @@ pub fn init_logging(config: &LogConfig) -> Option<WorkerGuard> {
         // File only (no stderr)
         (Some(dir), false, _) => {
             if let Err(e) = std::fs::create_dir_all(dir) {
-                eprintln!("warning: could not create log directory {}: {}", dir.display(), e);
+                eprintln!(
+                    "warning: could not create log directory {}: {}",
+                    dir.display(),
+                    e
+                );
             }
             let file_appender = tracing_appender::rolling::daily(dir, "brainmap.log");
             let (non_blocking, g) = tracing_appender::non_blocking(file_appender);
@@ -134,8 +145,8 @@ pub fn init_logging(config: &LogConfig) -> Option<WorkerGuard> {
 
 /// Delete `.log` files in `log_dir` that are older than `max_age_days`.
 pub fn cleanup_old_logs(log_dir: &Path, max_age_days: u64) {
-    let cutoff = std::time::SystemTime::now()
-        - std::time::Duration::from_secs(max_age_days * 86400);
+    let cutoff =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(max_age_days * 86400);
 
     let entries = match std::fs::read_dir(log_dir) {
         Ok(e) => e,

@@ -267,3 +267,35 @@ describe("buildTree with custom sort order", () => {
     expect(dirChildren.map((n) => n.fullPath)).toEqual(["Dir/M.md", "Dir/Z.md", "Dir/A.md"]);
   });
 });
+
+describe("buildTree with symlinkPaths", () => {
+  it("marks a folder whose fullPath is in symlinkPaths as isSymlink", () => {
+    const nodes = new Map<string, NodeDto>([
+      ["External-Linked/note.md", makeNode("Linked")],
+    ]);
+    const symlinkPaths = new Set(["External-Linked"]);
+    const tree = buildTree(nodes, undefined, undefined, undefined, undefined, symlinkPaths);
+    const folder = tree.find((n) => n.fullPath === "External-Linked");
+    expect(folder?.isFolder).toBe(true);
+    expect(folder?.isSymlink).toBe(true);
+  });
+
+  it("does not mark unrelated folders as isSymlink", () => {
+    const nodes = new Map<string, NodeDto>([
+      ["Concepts/c.md", makeNode("C")],
+      ["External-Linked/note.md", makeNode("Linked")],
+    ]);
+    const symlinkPaths = new Set(["External-Linked"]);
+    const tree = buildTree(nodes, undefined, undefined, undefined, undefined, symlinkPaths);
+    const concepts = tree.find((n) => n.fullPath === "Concepts");
+    expect(concepts?.isSymlink).toBeUndefined();
+  });
+
+  it("leaves isSymlink unset when symlinkPaths is undefined", () => {
+    const nodes = new Map<string, NodeDto>([
+      ["Folder/note.md", makeNode("N")],
+    ]);
+    const tree = buildTree(nodes);
+    expect(tree[0].isSymlink).toBeUndefined();
+  });
+});

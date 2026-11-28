@@ -34,7 +34,9 @@ Tests run on a separate port and socket from the dev instance:
 | Vite port | 1420 | 1520 |
 | HMR port | 1421 | 1521 |
 | MCP socket | `/tmp/brainmap-mcp.sock` | `/tmp/brainmap-mcp-test-<pid>.sock` |
-| Workspace | User's workspace | Fresh copy of `seed/` in temp dir |
+| Workspace | User's workspace | Fresh copy of `seed/` + `seed-external/` in temp container |
+
+The temp layout is `<container>/seed/` (the workspace) plus `<container>/seed-external/` (target of the `seed/External-Linked` relative symlink). The two-level layout preserves the relative symlink target after copy.
 
 ## Running
 

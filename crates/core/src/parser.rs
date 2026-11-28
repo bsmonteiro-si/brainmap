@@ -33,15 +33,13 @@ pub fn serialize_note(note: &Note) -> Result<String> {
 }
 
 pub fn parse_file(workspace_root: &Path, file_path: &Path) -> Result<Note> {
-    let relative = file_path
-        .strip_prefix(workspace_root)
-        .map_err(|_| {
-            BrainMapError::InvalidWorkspace(format!(
-                "{} is not under {}",
-                file_path.display(),
-                workspace_root.display()
-            ))
-        })?;
+    let relative = file_path.strip_prefix(workspace_root).map_err(|_| {
+        BrainMapError::InvalidWorkspace(format!(
+            "{} is not under {}",
+            file_path.display(),
+            workspace_root.display()
+        ))
+    })?;
 
     let rel_path = RelativePath::new(&relative.to_string_lossy());
     let content = std::fs::read_to_string(file_path)
@@ -62,9 +60,9 @@ fn split_frontmatter(content: &str) -> Result<(String, String)> {
     let after_first = &trimmed[3..];
     let after_first = after_first.strip_prefix('\n').unwrap_or(after_first);
 
-    let end = after_first.find("\n---").ok_or_else(|| {
-        BrainMapError::InvalidYaml("no closing --- found".to_string())
-    })?;
+    let end = after_first
+        .find("\n---")
+        .ok_or_else(|| BrainMapError::InvalidYaml("no closing --- found".to_string()))?;
 
     let yaml = after_first[..end].to_string();
     let body_start = end + 4; // skip \n---
@@ -123,7 +121,9 @@ maturity: seed"#,
 
         assert_eq!(note.frontmatter.title, "Causality");
         assert_eq!(note.frontmatter.note_type, "concept");
-        assert_eq!(note.frontmatter.tags, vec!["causality", "philosophy"]);
+        assert_eq!(note.frontmatter.tags.len(), 2);
+        assert!(note.frontmatter.tags.contains(&"causality".to_string()));
+        assert!(note.frontmatter.tags.contains(&"philosophy".to_string()));
         assert_eq!(note.body, "Some body content.\n");
         assert!(note.frontmatter.extra.contains_key("domain"));
         assert!(note.frontmatter.extra.contains_key("maturity"));
@@ -214,5 +214,176 @@ era: modern"#,
 
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].target, "Concepts/X.md");
+    }
+
+    // --- Phase 2c: parser error path tests ---
+
+    #[test]
+    fn test_missing_closing_delimiter() {
+        let content = "---\ntitle: \"Test\"\ntype: concept\n";
+        let result = parse_note(content, &RelativePath::new("test.md"));
+        assert!(result.is_err());
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("no closing ---"),
+            "expected 'no closing ---' error, got: {}",
+            err_msg
+        );
+    }
+
+    #[test]
+    fn test_empty_frontmatter() {
+        // Empty YAML between delimiters — serde fails on missing required fields
+        let content = "---\n---\nbody text\n";
+        let result = parse_note(content, &RelativePath::new("test.md"));
+        assert!(
+            result.is_err(),
+            "empty frontmatter should fail due to missing required fields"
+        );
+    }
+
+    #[test]
+    fn test_invalid_yaml_syntax() {
+        let content = make_note("invalid: [unclosed", "body");
+        let result = parse_note(&content, &RelativePath::new("test.md"));
+        assert!(
+            result.is_err(),
+            "unclosed YAML sequence should cause a parse error"
+        );
+    }
+
+    #[test]
+    fn test_missing_title_errors() {
+        // title is a required field on Frontmatter (no serde default)
+        let content = make_note(
+            r#"id: "550e8400-e29b-41d4-a716-446655440010"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let result = parse_note(&content, &RelativePath::new("test.md"));
+        assert!(
+            result.is_err(),
+            "missing title should cause a deserialization error"
+        );
+    }
+
+    #[test]
+    fn test_missing_type_errors() {
+        // type (note_type) is a required field on Frontmatter (no serde default)
+        let content = make_note(
+            r#"id: "550e8400-e29b-41d4-a716-446655440011"
+title: "Test"
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let result = parse_note(&content, &RelativePath::new("test.md"));
+        assert!(
+            result.is_err(),
+            "missing type should cause a deserialization error"
+        );
+    }
+
+    #[test]
+    fn test_missing_id_errors() {
+        // id is a required field on Frontmatter (no #[serde(default)] on the field)
+        // The nil-UUID check in parse_note handles explicit zero UUIDs, not missing ids
+        let content = make_note(
+            r#"title: "Test"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let result = parse_note(&content, &RelativePath::new("test.md"));
+        assert!(
+            result.is_err(),
+            "missing id should cause a deserialization error"
+        );
+    }
+
+    #[test]
+    fn test_nil_id_generates_uuid() {
+        // When id is an explicit nil UUID, parse_note replaces it with a fresh UUID
+        let content = make_note(
+            r#"id: "00000000-0000-0000-0000-000000000000"
+title: "Test"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let note = parse_note(&content, &RelativePath::new("test.md")).unwrap();
+        assert!(
+            !note.frontmatter.id.0.is_nil(),
+            "nil UUID should be replaced with a generated one"
+        );
+    }
+
+    #[test]
+    fn test_empty_tags_is_empty_vec() {
+        let content = make_note(
+            r#"id: "550e8400-e29b-41d4-a716-446655440012"
+title: "Test"
+type: concept
+tags: []
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let note = parse_note(&content, &RelativePath::new("test.md")).unwrap();
+        assert!(note.frontmatter.tags.is_empty());
+    }
+
+    #[test]
+    fn test_missing_tags_is_empty_vec() {
+        let content = make_note(
+            r#"id: "550e8400-e29b-41d4-a716-446655440013"
+title: "Test"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15"#,
+            "body\n",
+        );
+        let note = parse_note(&content, &RelativePath::new("test.md")).unwrap();
+        assert!(note.frontmatter.tags.is_empty());
+    }
+
+    #[test]
+    fn test_inline_link_with_special_chars() {
+        // URL-encoded paths are NOT decoded — %20 stays as %20 in the resolved target
+        let body = "[my note](../Concepts/Some%20Note.md)";
+        let path = RelativePath::new("Chapter 1/intro.md");
+        let links = extract_inline_links(body, &path);
+
+        assert_eq!(links.len(), 1);
+        assert!(
+            links[0].target.contains("Some%20Note.md"),
+            "URL-encoded chars should be preserved, got: {}",
+            links[0].target
+        );
+        assert_eq!(links[0].label.as_deref(), Some("my note"));
+    }
+
+    #[test]
+    fn test_inline_link_unclosed_bracket() {
+        // Malformed link syntax — no ] before ( — regex should not match
+        let body = "[broken link(path.md)";
+        let path = RelativePath::new("test.md");
+        let links = extract_inline_links(body, &path);
+        assert!(
+            links.is_empty(),
+            "unclosed bracket should not produce any links"
+        );
+    }
+
+    #[test]
+    fn test_body_with_no_links() {
+        let body = "Just some plain text with no markdown links at all.";
+        let path = RelativePath::new("test.md");
+        let links = extract_inline_links(body, &path);
+        assert!(links.is_empty());
     }
 }

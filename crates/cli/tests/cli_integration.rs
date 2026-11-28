@@ -20,7 +20,15 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
     for entry in std::fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
         let dest_path = dst.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let ftype = entry.file_type().unwrap();
+        // Skip symlinks: the seed includes seed/External-Linked which points
+        // outside the seed dir. CLI integration tests only need a flat copy
+        // of seed's regular contents; the symlink fixture is exercised by
+        // dedicated tests in handlers.rs.
+        if ftype.is_symlink() {
+            continue;
+        }
+        if ftype.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path);
         } else {
             std::fs::copy(entry.path(), &dest_path).unwrap();

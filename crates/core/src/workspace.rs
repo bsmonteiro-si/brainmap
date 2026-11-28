@@ -63,9 +63,7 @@ impl Workspace {
     pub fn init(path: &Path) -> Result<()> {
         let brainmap_dir = path.join(BRAINMAP_DIR);
         if brainmap_dir.exists() {
-            return Err(BrainMapError::WorkspaceExists(
-                path.display().to_string(),
-            ));
+            return Err(BrainMapError::WorkspaceExists(path.display().to_string()));
         }
 
         std::fs::create_dir_all(&brainmap_dir)?;
@@ -133,7 +131,10 @@ impl Workspace {
         }
 
         if !parse_errors.is_empty() {
-            warn!(count = parse_errors.len(), "parse errors during workspace load");
+            warn!(
+                count = parse_errors.len(),
+                "parse errors during workspace load"
+            );
             for err in &parse_errors {
                 warn!(error = %err, "note parse failed");
             }
@@ -269,9 +270,7 @@ impl Workspace {
                     });
                     continue;
                 }
-                if !self.notes.contains_key(&target)
-                    && self.graph.get_node(&target).is_none()
-                {
+                if !self.notes.contains_key(&target) && self.graph.get_node(&target).is_none() {
                     issues.push(ValidationIssue {
                         severity: Severity::Error,
                         message: format!(
@@ -381,7 +380,12 @@ impl Workspace {
 
         self.ensure_folder_nodes(&path);
 
-        info!(path = rel_path, title = title, note_type = note_type, "note created");
+        info!(
+            path = rel_path,
+            title = title,
+            note_type = note_type,
+            "note created"
+        );
         self.notes.insert(path.clone(), note);
         self.graph.assert_invariants();
         Ok(path)
@@ -568,6 +572,41 @@ impl Workspace {
         Ok(())
     }
 
+    /// Detach a note from in-memory graph + index without touching disk.
+    ///
+    /// Used when a symlinked container directory is removed from the workspace:
+    /// the underlying file still lives at the symlink target (outside the
+    /// workspace), but the workspace alias is gone, so we drop the in-memory
+    /// state. Compare with `delete_note`, which physically removes the file
+    /// (which would follow the symlink at the OS layer and destroy the
+    /// target's content — exactly what we must not do here).
+    ///
+    /// Skips the backlink check; callers are responsible for the policy.
+    pub fn detach_note(&mut self, rel_path: &str) -> Result<()> {
+        let path = RelativePath::new(rel_path);
+        if !self.notes.contains_key(&path) {
+            return Err(BrainMapError::FileNotFound(rel_path.to_string()));
+        }
+
+        let parent_dir = path.parent();
+
+        self.notes.remove(&path);
+        self.graph.remove_node(&path);
+        self.index.remove_note(&path)?;
+
+        if let Some(dir) = parent_dir {
+            self.prune_empty_folder_nodes(&dir);
+        }
+
+        info!(
+            path = rel_path,
+            reason = "detached",
+            "note detached from index (disk untouched)"
+        );
+        self.graph.assert_invariants();
+        Ok(())
+    }
+
     pub fn create_link(
         &mut self,
         source_path: &str,
@@ -628,7 +667,12 @@ impl Workspace {
         self.graph.add_edge(edge.clone());
         self.index.add_edges(&[edge])?;
 
-        info!(source = source_path, target = target_path, rel = rel, "link created");
+        info!(
+            source = source_path,
+            target = target_path,
+            rel = rel,
+            "link created"
+        );
         self.graph.assert_invariants();
         Ok(())
     }
@@ -719,7 +763,12 @@ impl Workspace {
         self.graph.remove_edge(&source, &target, rel);
         self.index.remove_edge(&source, &target, rel)?;
 
-        info!(source = source_path, target = target_path, rel = rel, "link deleted");
+        info!(
+            source = source_path,
+            target = target_path,
+            rel = rel,
+            "link deleted"
+        );
         self.graph.assert_invariants();
         Ok(())
     }
@@ -746,8 +795,11 @@ impl Workspace {
 
         // Remove old edges from graph
         for edge in &old_outgoing {
-            self.graph.remove_edge(&edge.source, &edge.target, &edge.rel);
-            let _ = self.index.remove_edge(&edge.source, &edge.target, &edge.rel);
+            self.graph
+                .remove_edge(&edge.source, &edge.target, &edge.rel);
+            let _ = self
+                .index
+                .remove_edge(&edge.source, &edge.target, &edge.rel);
         }
 
         // Build new edges from the parsed note
@@ -1087,7 +1139,12 @@ impl Workspace {
         // Sync rewired edges to index
         self.index.add_edges(&new_edges)?;
 
-        info!(old_path = old_path, new_path = new_path, rewritten_count = rewritten.len(), "note moved");
+        info!(
+            old_path = old_path,
+            new_path = new_path,
+            rewritten_count = rewritten.len(),
+            "note moved"
+        );
         self.graph.assert_invariants();
         Ok(rewritten)
     }
@@ -1133,7 +1190,8 @@ impl Workspace {
         let path_map: HashMap<RelativePath, RelativePath> = note_paths
             .iter()
             .map(|old_rp| {
-                let new_path_str = format!("{}{}", new_prefix, &old_rp.as_str()[old_prefix.len()..]);
+                let new_path_str =
+                    format!("{}{}", new_prefix, &old_rp.as_str()[old_prefix.len()..]);
                 (old_rp.clone(), RelativePath::new(&new_path_str))
             })
             .collect();
@@ -1142,8 +1200,7 @@ impl Workspace {
         std::fs::rename(&old_dir, &new_dir)?;
 
         // Find all notes OUTSIDE the folder that reference notes INSIDE the folder
-        let folder_note_set: std::collections::HashSet<&RelativePath> =
-            note_paths.iter().collect();
+        let folder_note_set: std::collections::HashSet<&RelativePath> = note_paths.iter().collect();
         let mut rewritten = Vec::new();
 
         let referencing: Vec<(RelativePath, Vec<(RelativePath, RelativePath)>)> = self
@@ -1158,9 +1215,7 @@ impl Workspace {
                     .iter()
                     .filter_map(|l| {
                         let resolved = note.path.resolve_relative(&l.target);
-                        path_map
-                            .get(&resolved)
-                            .map(|new| (resolved, new.clone()))
+                        path_map.get(&resolved).map(|new| (resolved, new.clone()))
                     })
                     .collect();
                 if rewrites.is_empty() {
@@ -1219,10 +1274,7 @@ impl Workspace {
             for link in &mut note.frontmatter.links {
                 let abs_target = old_rp.resolve_relative(&link.target);
                 // If the target is also inside the folder, use the new target path
-                let effective_target = path_map
-                    .get(&abs_target)
-                    .cloned()
-                    .unwrap_or(abs_target);
+                let effective_target = path_map.get(&abs_target).cloned().unwrap_or(abs_target);
                 link.target = compute_relative_target(new_rp, &effective_target);
             }
 
@@ -1256,10 +1308,7 @@ impl Workspace {
                 if edge.kind == EdgeKind::Implicit {
                     continue;
                 }
-                let new_target = path_map
-                    .get(&edge.target)
-                    .cloned()
-                    .unwrap_or(edge.target);
+                let new_target = path_map.get(&edge.target).cloned().unwrap_or(edge.target);
                 let new_edge = Edge {
                     source: new_rp.clone(),
                     target: new_target,
@@ -1352,12 +1401,7 @@ impl Workspace {
             })
             .collect();
 
-        let all_edges: Vec<Edge> = self
-            .graph
-            .edges_for_all()
-            .into_iter()
-            .cloned()
-            .collect();
+        let all_edges: Vec<Edge> = self.graph.edges_for_all().into_iter().cloned().collect();
 
         self.index.rebuild(&note_refs, &all_edges)?;
         info!("search index rebuilt");
@@ -1462,10 +1506,7 @@ impl Workspace {
     /// Remove folder nodes that have no children (no outgoing `contains` edges).
     /// Walks up from the given directory, pruning empty folders.
     /// Returns removed folder node paths and edges.
-    fn prune_empty_folder_nodes(
-        &mut self,
-        dir: &RelativePath,
-    ) -> (Vec<RelativePath>, Vec<Edge>) {
+    fn prune_empty_folder_nodes(&mut self, dir: &RelativePath) -> (Vec<RelativePath>, Vec<Edge>) {
         let mut removed_nodes = Vec::new();
         let mut removed_edges = Vec::new();
 
@@ -1555,10 +1596,7 @@ fn compute_relative_target(source: &RelativePath, target: &RelativePath) -> Stri
 fn find_workspace_root(start: &Path) -> Result<PathBuf> {
     let mut current = start.to_path_buf();
     if current.is_file() {
-        current = current
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or(current);
+        current = current.parent().map(|p| p.to_path_buf()).unwrap_or(current);
     }
 
     loop {
@@ -1573,19 +1611,76 @@ fn find_workspace_root(start: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Walk the workspace for `.md` files, following symlinks.
+///
+/// Symlinks are followed via `WalkDir::follow_links(true)`, which uses dev/inode
+/// tracking to break cycles. When the same canonical file is reachable via
+/// multiple relative paths (e.g., an in-workspace symlink aliasing existing
+/// content), we keep one entry per canonical target. Tiebreak: shortest
+/// component count, then lexicographic.
+///
+/// Broken symlinks (target does not exist) are logged and skipped — they would
+/// otherwise produce phantom entries with no readable content. Other I/O errors
+/// from `canonicalize` (permission denied, etc.) are also logged and skipped.
 fn scan_md_files(root: &Path) -> Vec<PathBuf> {
-    WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| {
-            let path = e.path();
-            path.extension().map_or(false, |ext| ext == "md")
-                && !path
-                    .components()
-                    .any(|c| c.as_os_str() == BRAINMAP_DIR)
-        })
-        .map(|e| e.into_path())
-        .collect()
+    use std::collections::HashMap as StdHashMap;
+
+    let mut canonical_to_entry: StdHashMap<PathBuf, PathBuf> = StdHashMap::new();
+
+    for entry_result in WalkDir::new(root).follow_links(true).into_iter() {
+        let entry = match entry_result {
+            Ok(e) => e,
+            Err(e) => {
+                warn!(error = %e, "scan_md_files: walkdir error (likely broken symlink)");
+                continue;
+            }
+        };
+
+        let path = entry.path();
+        if !path.extension().map_or(false, |ext| ext == "md") {
+            continue;
+        }
+        if path.components().any(|c| c.as_os_str() == BRAINMAP_DIR) {
+            continue;
+        }
+
+        let canonical = match std::fs::canonicalize(path) {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                warn!(path = %path.display(), "scan_md_files: skipping broken symlink");
+                continue;
+            }
+            Err(e) => {
+                tracing::error!(path = %path.display(), error = %e, "scan_md_files: canonicalize failed");
+                continue;
+            }
+        };
+
+        let entry_path = path.to_path_buf();
+        match canonical_to_entry.get(&canonical) {
+            None => {
+                canonical_to_entry.insert(canonical, entry_path);
+            }
+            Some(existing) => {
+                if entry_is_preferred(&entry_path, existing) {
+                    canonical_to_entry.insert(canonical, entry_path);
+                }
+            }
+        }
+    }
+
+    canonical_to_entry.into_values().collect()
+}
+
+/// Returns true if `candidate` is preferred over `current` for the dedup tiebreak:
+/// shorter component count first, then lexicographic.
+fn entry_is_preferred(candidate: &Path, current: &Path) -> bool {
+    let c_len = candidate.components().count();
+    let e_len = current.components().count();
+    if c_len != e_len {
+        return c_len < e_len;
+    }
+    candidate < current
 }
 
 #[cfg(test)]
@@ -1634,7 +1729,10 @@ Some content here.
         assert_eq!(ws.notes.len(), 1);
 
         let issues = ws.validate();
-        let errors: Vec<_> = issues.iter().filter(|i| i.severity == Severity::Error).collect();
+        let errors: Vec<_> = issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .collect();
         assert!(!errors.is_empty());
     }
 
@@ -1710,7 +1808,10 @@ Body.
         .unwrap();
 
         let folder = ws.graph.get_node(&RelativePath::new("Sub"));
-        assert!(folder.is_some(), "folder node should exist after create_note");
+        assert!(
+            folder.is_some(),
+            "folder node should exist after create_note"
+        );
         assert!(folder.unwrap().is_folder());
 
         // Verify contains edge
@@ -1758,7 +1859,11 @@ Body.
         let mut ws = Workspace::open_or_init(dir.path()).unwrap();
 
         // Write a plain .md file (no frontmatter)
-        std::fs::write(dir.path().join("my-research.md"), "Some plain content here.\n").unwrap();
+        std::fs::write(
+            dir.path().join("my-research.md"),
+            "Some plain content here.\n",
+        )
+        .unwrap();
 
         let diff = ws.convert_to_note("my-research.md", None).unwrap();
         assert!(!diff.added_nodes.is_empty(), "should add node to graph");
@@ -1800,7 +1905,18 @@ Body.
         let dir = TempDir::new().unwrap();
         let mut ws = Workspace::open_or_init(dir.path()).unwrap();
 
-        ws.create_note("existing.md", "Existing", "concept", vec![], None, None, None, HashMap::new(), String::new()).unwrap();
+        ws.create_note(
+            "existing.md",
+            "Existing",
+            "concept",
+            vec![],
+            None,
+            None,
+            None,
+            HashMap::new(),
+            String::new(),
+        )
+        .unwrap();
 
         let result = ws.convert_to_note("existing.md", None);
         assert!(result.is_err());
@@ -1850,5 +1966,162 @@ Body.
         let result = ws.convert_to_note("bad.md", None);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("frontmatter"));
+    }
+
+    // ── Symlink handling ──────────────────────────────────────────────────
+
+    /// Helper: a minimal valid note frontmatter as a string.
+    fn sample_note(id: &str, title: &str) -> String {
+        format!(
+            r#"---
+id: "{id}"
+title: "{title}"
+type: concept
+created: 2025-01-15
+modified: 2025-01-15
+---
+Body.
+"#
+        )
+    }
+
+    #[test]
+    fn detach_note_removes_from_index_but_not_disk() {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+
+        let note_path = dir.path().join("foo.md");
+        std::fs::write(
+            &note_path,
+            sample_note("550e8400-e29b-41d4-a716-446655440010", "Foo"),
+        )
+        .unwrap();
+
+        // Re-open so the note is indexed.
+        let mut ws = Workspace::open(dir.path()).unwrap();
+        assert!(ws.notes.contains_key(&RelativePath::new("foo.md")));
+
+        ws.detach_note("foo.md").unwrap();
+
+        assert!(!ws.notes.contains_key(&RelativePath::new("foo.md")));
+        assert!(
+            note_path.exists(),
+            "detach_note must NOT remove the file from disk"
+        );
+        // Re-detach is an error (already gone).
+        assert!(ws.detach_note("foo.md").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_md_files_dedupes_via_canonical_path() {
+        // Layout:
+        //   workspace/Concepts/foo.md
+        //   workspace/Linked-Concepts -> Concepts/   (in-workspace symlink alias)
+        // Expected: scan_md_files yields exactly one canonical entry for foo.md.
+        let dir = TempDir::new().unwrap();
+        let concepts = dir.path().join("Concepts");
+        std::fs::create_dir(&concepts).unwrap();
+        std::fs::write(
+            concepts.join("foo.md"),
+            sample_note("550e8400-e29b-41d4-a716-446655440011", "Foo"),
+        )
+        .unwrap();
+
+        // Relative symlink so it survives if the temp dir is moved (it isn't, but cheap).
+        std::os::unix::fs::symlink("Concepts", dir.path().join("Linked-Concepts")).unwrap();
+
+        let entries = scan_md_files(dir.path());
+        let md_only: Vec<_> = entries
+            .iter()
+            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .collect();
+        assert_eq!(
+            md_only.len(),
+            1,
+            "expected exactly one entry, got {:?}",
+            md_only
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_md_files_skips_broken_symlinks() {
+        let dir = TempDir::new().unwrap();
+        // Symlink to a target that does not exist.
+        std::os::unix::fs::symlink("does-not-exist.md", dir.path().join("dangling.md")).unwrap();
+
+        let entries = scan_md_files(dir.path());
+        let md_only: Vec<_> = entries
+            .iter()
+            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .collect();
+        assert_eq!(
+            md_only.len(),
+            0,
+            "broken symlinks must be skipped, got {:?}",
+            md_only
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_md_files_breaks_symlink_cycles() {
+        // Layout:
+        //   workspace/loop -> .   (symlink to the workspace root itself)
+        //   workspace/foo.md
+        // WalkDir's follow_links=true tracks visited inodes and breaks the cycle.
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("foo.md"),
+            sample_note("550e8400-e29b-41d4-a716-446655440012", "Foo"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
+
+        // If cycle detection were broken, this would never terminate.
+        let entries = scan_md_files(dir.path());
+        let md_only: Vec<_> = entries
+            .iter()
+            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .collect();
+        // Expect exactly one — the canonical foo.md.
+        assert_eq!(
+            md_only.len(),
+            1,
+            "expected one md entry after cycle dedup, got {:?}",
+            md_only
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_md_files_indexes_notes_inside_external_symlink() {
+        // Mirrors the user's actual case: a symlink in the workspace points to
+        // content OUTSIDE the workspace. Notes there should be indexed under
+        // the in-workspace symlinked path.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("workspace");
+        let external = outer.path().join("external");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        std::fs::write(
+            external.join("ext.md"),
+            sample_note("550e8400-e29b-41d4-a716-446655440013", "Ext"),
+        )
+        .unwrap();
+
+        // Absolute target — outside the workspace.
+        std::os::unix::fs::symlink(&external, workspace.join("Linked")).unwrap();
+
+        let entries = scan_md_files(&workspace);
+        // The single canonical hit should map to the external file via the workspace path.
+        assert_eq!(entries.len(), 1);
+        // Whatever path was returned must canonicalize back to the external file.
+        let canonical = std::fs::canonicalize(&entries[0]).unwrap();
+        assert_eq!(
+            canonical,
+            std::fs::canonicalize(external.join("ext.md")).unwrap()
+        );
     }
 }

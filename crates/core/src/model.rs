@@ -52,9 +52,7 @@ impl RelativePath {
     }
 
     pub fn resolve_relative(&self, target: &str) -> RelativePath {
-        let base_dir = Path::new(&self.0)
-            .parent()
-            .unwrap_or(Path::new(""));
+        let base_dir = Path::new(&self.0).parent().unwrap_or(Path::new(""));
         let resolved = base_dir.join(target);
         RelativePath::new(&resolved.to_string_lossy())
     }

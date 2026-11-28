@@ -8,6 +8,9 @@ interface GraphState {
   nodes: Map<string, NodeDto>;
   edges: EdgeDto[];
   workspaceFiles: string[];
+  /// Workspace-relative paths of symlinked directories. Refreshed only on full
+  /// topology reload — runtime-created symlinks won't appear here until reload.
+  workspaceSymlinks: Set<string>;
   selectedNodePath: string | null;
   expandedNodes: Set<string>;
   isLoading: boolean;
@@ -23,6 +26,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   nodes: new Map(),
   edges: [],
   workspaceFiles: [],
+  workspaceSymlinks: new Set(),
   selectedNodePath: null,
   expandedNodes: new Set(),
   isLoading: false,
@@ -32,16 +36,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     try {
       const api = await getAPI();
       log.info("stores::graph", "loading topology");
-      const [topology, workspaceFiles] = await Promise.all([
+      const [topology, workspaceFiles, workspaceSymlinks] = await Promise.all([
         api.getGraphTopology(),
         api.listWorkspaceFiles(),
+        api.listWorkspaceSymlinks(),
       ]);
-      log.info("stores::graph", "topology loaded", { nodes: topology.nodes.length, edges: topology.edges.length, files: workspaceFiles.length });
+      log.info("stores::graph", "topology loaded", { nodes: topology.nodes.length, edges: topology.edges.length, files: workspaceFiles.length, symlinks: workspaceSymlinks.length });
       const nodes = new Map<string, NodeDto>();
       for (const n of topology.nodes) {
         nodes.set(n.path, n);
       }
-      set({ nodes, edges: topology.edges, workspaceFiles, isLoading: false });
+      set({ nodes, edges: topology.edges, workspaceFiles, workspaceSymlinks: new Set(workspaceSymlinks), isLoading: false });
     } catch (e) {
       log.error("stores::graph", "failed to load topology", { error: String(e) });
       set({ isLoading: false });
@@ -91,6 +96,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     nodes: new Map(),
     edges: [],
     workspaceFiles: [],
+    workspaceSymlinks: new Set(),
     selectedNodePath: null,
     expandedNodes: new Set(),
     isLoading: false,

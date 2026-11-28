@@ -16,6 +16,7 @@ import {
   clearAllCachedState,
 } from "./segmentStateCache";
 import { log } from "../utils/logger";
+import { _clearCsvCache } from "../components/Editor/CsvViewer";
 
 interface WorkspaceState {
   info: WorkspaceInfo | null;
@@ -80,6 +81,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     useNavigationStore.getState().reset();
     useTabStore.getState().reset();
     clearAllCachedState();
+    _clearCsvCache();
     set({ info: null, stats: null, error: null });
   },
 
@@ -289,7 +291,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       );
       if (
         activeTab &&
-        (activeTab.kind === "canvas" || activeTab.kind === "excalidraw")
+        (activeTab.kind === "canvas" || activeTab.kind === "excalidraw" || activeTab.kind === "csv")
       ) {
         useUIStore.getState().bumpTabReloadKey(activeTab.path);
       }

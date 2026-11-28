@@ -30,6 +30,7 @@ import {
   ScrollText,
   Pencil,
   LayoutDashboard,
+  ArrowUpRight,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getNodeColor } from "../GraphView/graphStyles";
@@ -82,6 +83,7 @@ const FILE_EXT_ICONS: Record<string, ExtIcon> = {
   toml: { icon: FileSliders, color: "#9c4221" },
   xml: { icon: FileCode, color: "#f16529" },
   csv: { icon: Table, color: "#27ae60" },
+  tsv: { icon: Table, color: "#27ae60" },
   sql: { icon: Database, color: "#336791" },
   // Images
   png: { icon: Image, color: "#9b59b6" },
@@ -189,6 +191,29 @@ export function FolderTreeIcon({
       style={{ color: "var(--text-secondary)", flexShrink: 0 }}
       aria-hidden="true"
     />
+  );
+}
+
+/// Wrap a tree icon (folder or file) with a small arrow overlay marking it as a symlink.
+/// Matches IntelliJ-style indicator placement: bottom-right of the base icon.
+export function SymlinkIconWrapper({
+  children,
+  size = 14,
+}: {
+  children: React.ReactNode;
+  size?: number;
+}) {
+  // Overlay arrow is sized ~60% of the base icon so it reads as a corner badge.
+  const overlaySize = Math.max(8, Math.round(size * 0.6));
+  return (
+    <span className="file-tree-icon-symlink" style={{ width: size, height: size }}>
+      {children}
+      <ArrowUpRight
+        size={overlaySize}
+        className="file-tree-icon-symlink-overlay"
+        aria-label="symlink"
+      />
+    </span>
   );
 }
 

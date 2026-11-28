@@ -454,3 +454,37 @@ Track unsaved changes per editor tab to prevent data loss:
 - A **dot indicator** on the tab header signals unsaved changes.
 - **Prompt on close**: If the user closes a dirty tab or quits the app, show a confirmation dialog: "You have unsaved changes. [Save] [Discard] [Cancel]".
 - **Block external reload if dirty**: When the file watcher detects an external change to a file with unsaved editor changes, the editor does NOT auto-reload. Instead, it shows the conflict banner: "File changed externally. [Show Diff] [Keep Mine] [Accept Theirs]" (see desktop app spec for details).
+
+## Symlinks
+
+BrainMap follows symbolic links inside the workspace, modeled on IntelliJ's behavior. Three walkers participate:
+
+- **`scan_md_files`** (`crates/core/src/workspace.rs`): graph indexer. Uses `WalkDir::follow_links(true)` for cycle-safe traversal, then dedupes by canonical path. When the same canonical file is reachable via multiple relative paths, the entry with the shortest component count (lex tiebreak) wins. Broken symlinks (`canonicalize` returns `ErrorKind::NotFound`) are skipped with a warning.
+- **`walk_workspace`** (`crates/app/src-tauri/src/handlers.rs`): file tree walker. Follows all symlinks (with cycle detection via canonical-dir tracking) and emits a `WorkspaceEntry::SymlinkDir` marker for each symlinked directory. Powers both `list_workspace_files` (paths only, no dedup) and `list_workspace_symlinks` (the directory paths themselves).
+- **Watcher** (`crates/app/src-tauri/src/watcher.rs`): on workspace open, builds a rewrite map of `(canonical_target, in_workspace_link_path)` pairs for each symlinked directory whose canonical target is OUTSIDE the canonical workspace root. In-workspace symlinks are skipped (the root's recursive watch already covers them). Each canonical target gets its own `RecursiveMode::Recursive` watch. On event, paths matching any canonical-target prefix are rewritten to the in-workspace link prefix before being processed by the rest of the pipeline. The map is sorted longest-prefix-first so nested symlinks rewrite to the deepest matching link.
+
+### Delete semantics
+
+- **Per-file delete** (`delete_note`): unchanged — `fs::remove_file` follows the link at the OS layer and physically removes the file. This is correct when the user explicitly deletes one note.
+- **Symlinked-folder delete** (`handle_delete_folder`): if the folder being deleted is itself a symlink, the handler bypasses the normal delete path. It detaches each note keyed under the prefix via `Workspace::detach_note` (in-memory only, no disk write) and then `fs::remove_file`s the link entry. The target's contents are preserved.
+- **Inner-symlink delete** (`handle_delete_folder`, regular branch): when a regular folder contains a symlinked subdirectory, notes keyed under the inner symlink are routed through `Workspace::detach_note` (not `delete_note`). The check is `path_crosses_symlink(ws_root, rel_path)` — walks the ancestor chain, returns true if any ancestor's `symlink_metadata` reports a symlink. Without this routing, `delete_note` would `fs::remove_file` the absolute path, which the OS resolves through the inner symlink and trashes the target's content.
+- **Symlinks inside a regular folder being deleted** (`delete_remaining_files_recursive`): each symlink entry is removed via `fs::remove_file`. The function never recurses into a symlink target.
+- **`expected_writes` registration**: `commands::delete_folder` filters note paths through `path_crosses_symlink` before registering. Detached notes have no FS event to suppress, so registering them would leak entries.
+
+### Per-tool exceptions
+
+- `import_files` skips symlinks during recursive copy. Importing a symlink graph as a flat copy would surprise users.
+
+### Watcher escape hatch
+
+`BRAINMAP_DISABLE_SYMLINK_WATCH=1` (or `=true`) skips registering recursive watches on out-of-workspace symlink targets. `notify::watch()` is synchronous and walks the entire subtree to install kqueue/inotify watches; on hydrate-on-demand filesystems (OneDrive placeholders, Dropbox smart-sync) this can stall for seconds. Setting the variable disables only live updates inside the target — the file tree and graph still follow symlinks. When active, the watcher emits `symlink-target watching disabled via BRAINMAP_DISABLE_SYMLINK_WATCH` once at startup so a stale config is observable in logs.
+
+### Threat model
+
+BrainMap treats workspace contents as trusted. When a `.csv`, `.md`, image, or video is opened, the underlying read operation follows symlinks at the OS layer — a symlink that resolves to `/etc/passwd` will be served to the editor. The CSV reader's previous symlink rejection was a hardening for that single endpoint and was removed because it blocked legitimate symlinked-CSV access (the user's "total access" intent). If the user opens a workspace they did not author, any symlink inside is run with the user's filesystem permissions. The workspace-relative path-traversal guard (`validate_relative_path`) remains in place for `..`-escaping inputs supplied through API parameters; symlinks bypass it because the OS resolves them after the path validation step.
+
+### Known limitations
+
+- **Multi-segment double-delivery**: if two open workspaces both have watches whose canonical targets overlap, a single edit may deliver events to both pipelines.
+- **Runtime-created symlinks**: a symlink created via Finder while the app is running is not detected until the workspace is reloaded. The arrow overlay icon appears only after a full topology reload.
+- **Windows portability**: relative symlinks survive `git clone` on macOS / Linux. On Windows clones without `core.symlinks=true` the symlink materializes as a regular file containing the target text. The walker treats this as a broken symlink (logs a warning) and continues.

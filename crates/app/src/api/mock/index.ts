@@ -303,6 +303,11 @@ export class MockBridge implements BrainMapAPI {
     return Array.from(mockState.notes.keys());
   }
 
+  async listWorkspaceSymlinks(): Promise<string[]> {
+    // Mock has no real filesystem.
+    return [];
+  }
+
   async createPlainFile(path: string, _body?: string): Promise<string> {
     return path;
   }
@@ -313,6 +318,10 @@ export class MockBridge implements BrainMapAPI {
 
   async readPlainFile(path: string): Promise<PlainFileDetail> {
     return { path, body: `(mock plain file: ${path})`, binary: false };
+  }
+
+  async readCsvFile(path: string): Promise<PlainFileDetail> {
+    return { path, body: "a,b,c\n1,2,3\n", binary: false };
   }
 
   async resolveImagePath(path: string): Promise<PdfFileMeta> {

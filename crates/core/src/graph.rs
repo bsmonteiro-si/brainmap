@@ -203,14 +203,8 @@ impl Graph {
         self.nodes
             .keys()
             .filter(|path| {
-                let out_empty = self
-                    .outgoing
-                    .get(*path)
-                    .map_or(true, |e| e.is_empty());
-                let in_empty = self
-                    .incoming
-                    .get(*path)
-                    .map_or(true, |e| e.is_empty());
+                let out_empty = self.outgoing.get(*path).map_or(true, |e| e.is_empty());
+                let in_empty = self.incoming.get(*path).map_or(true, |e| e.is_empty());
                 out_empty && in_empty
             })
             .cloned()
@@ -251,7 +245,10 @@ impl Graph {
     }
 
     pub fn edges_for_all(&self) -> Vec<&Edge> {
-        self.outgoing.values().flat_map(|edges| edges.iter()).collect()
+        self.outgoing
+            .values()
+            .flat_map(|edges| edges.iter())
+            .collect()
     }
 
     pub fn edges_for(&self, path: &RelativePath, direction: &Direction) -> Vec<&Edge> {
@@ -350,7 +347,10 @@ impl Graph {
                     source, edge.target, edge.rel
                 );
                 let has_match = incoming_edges.unwrap().iter().any(|ie| {
-                    ie.source == edge.source && ie.target == edge.target && ie.rel == edge.rel && ie.kind == edge.kind
+                    ie.source == edge.source
+                        && ie.target == edge.target
+                        && ie.rel == edge.rel
+                        && ie.kind == edge.kind
                 });
                 assert!(
                     has_match,
@@ -369,7 +369,10 @@ impl Graph {
                     edge.source, target, edge.rel
                 );
                 let has_match = outgoing_edges.unwrap().iter().any(|oe| {
-                    oe.source == edge.source && oe.target == edge.target && oe.rel == edge.rel && oe.kind == edge.kind
+                    oe.source == edge.source
+                        && oe.target == edge.target
+                        && oe.rel == edge.rel
+                        && oe.kind == edge.kind
                 });
                 assert!(
                     has_match,
@@ -408,7 +411,9 @@ impl Graph {
                 assert!(
                     seen.insert(key),
                     "invariant violated: duplicate outgoing edge from '{}' to '{}' (rel '{}')",
-                    source, edge.target, edge.rel
+                    source,
+                    edge.target,
+                    edge.rel
                 );
             }
         }
@@ -419,7 +424,9 @@ impl Graph {
                 assert!(
                     seen.insert(key),
                     "invariant violated: duplicate incoming edge to '{}' from '{}' (rel '{}')",
-                    target, edge.source, edge.rel
+                    target,
+                    edge.source,
+                    edge.rel
                 );
             }
         }
@@ -626,10 +633,8 @@ mod tests {
     #[test]
     fn test_folder_hierarchy_nested() {
         let mut notes = HashMap::new();
-        let (book_path, book_data) =
-            make_node("The Book of Why/The Book of Why.md", "index");
-        let (ch1_path, ch1_data) =
-            make_node("The Book of Why/Chapter 1/Chapter 1.md", "book-note");
+        let (book_path, book_data) = make_node("The Book of Why/The Book of Why.md", "index");
+        let (ch1_path, ch1_data) = make_node("The Book of Why/Chapter 1/Chapter 1.md", "book-note");
         notes.insert(book_path, book_data);
         notes.insert(ch1_path, ch1_data);
 
@@ -642,11 +647,16 @@ mod tests {
 
         // 3 edges: parent_folder→child_folder, parent_folder→index_note, child_folder→ch1_note
         assert_eq!(edges.len(), 3);
-        let edge_set: HashSet<(&str, &str)> =
-            edges.iter().map(|e| (e.source.as_str(), e.target.as_str())).collect();
+        let edge_set: HashSet<(&str, &str)> = edges
+            .iter()
+            .map(|e| (e.source.as_str(), e.target.as_str()))
+            .collect();
         assert!(edge_set.contains(&("The Book of Why", "The Book of Why/The Book of Why.md")));
         assert!(edge_set.contains(&("The Book of Why", "The Book of Why/Chapter 1")));
-        assert!(edge_set.contains(&("The Book of Why/Chapter 1", "The Book of Why/Chapter 1/Chapter 1.md")));
+        assert!(edge_set.contains(&(
+            "The Book of Why/Chapter 1",
+            "The Book of Why/Chapter 1/Chapter 1.md"
+        )));
     }
 
     #[test]

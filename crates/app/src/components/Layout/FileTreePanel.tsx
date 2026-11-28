@@ -10,7 +10,7 @@ import { useTabStore } from "../../stores/tabStore";
 import { getAPI } from "../../api/bridge";
 import type { NodeDto } from "../../api/types";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
-import { ChevronIcon, FolderTreeIcon, NoteTypeIcon } from "./fileTreeIcons";
+import { ChevronIcon, FolderTreeIcon, NoteTypeIcon, SymlinkIconWrapper } from "./fileTreeIcons";
 import { fuzzyMatch, highlightFuzzyMatch } from "../../utils/fuzzyMatch";
 import { log } from "../../utils/logger";
 import { computeNewPath, isValidDrop, getParentFolder, isSameFolder, computeReorderedList, initCustomOrderFromTree, computeDropZone } from "../../utils/fileTreeDnd";
@@ -28,6 +28,10 @@ export interface TreeNode {
   modified?: string | null;
   noteCount?: number;
   matchIndices?: number[];
+  /// True if this node's path is a symlinked directory (or file). Used by the
+  /// renderer to overlay an arrow indicator. Set during buildTree from the
+  /// `symlinkPaths` parameter (which originates from `list_workspace_symlinks`).
+  isSymlink?: boolean;
 }
 
 // ── Tree Building ─────────────────────────────────────────────────────────────
@@ -44,7 +48,7 @@ function computeNoteCounts(nodes: TreeNode[]): void {
   }
 }
 
-export function buildTree(nodes: Map<string, NodeDto>, emptyFolders?: Set<string>, workspaceFiles?: string[], sortOrder?: string, customOrder?: Record<string, string[]>): TreeNode[] {
+export function buildTree(nodes: Map<string, NodeDto>, emptyFolders?: Set<string>, workspaceFiles?: string[], sortOrder?: string, customOrder?: Record<string, string[]>, symlinkPaths?: Set<string>): TreeNode[] {
   const folderMap = new Map<string, TreeNode>();
   const roots: TreeNode[] = [];
 
@@ -57,6 +61,7 @@ export function buildTree(nodes: Map<string, NodeDto>, emptyFolders?: Set<string
         title: parts[depth],
         isFolder: true,
         children: [],
+        isSymlink: symlinkPaths?.has(fullPath) ? true : undefined,
       };
       folderMap.set(fullPath, node);
       if (depth === 0) {
@@ -741,7 +746,13 @@ function FileTreeNode({
         >
           <IndentGuides depth={depth} />
           <ChevronIcon isOpen={isExpanded} />
-          <FolderTreeIcon isOpen={isExpanded} />
+          {node.isSymlink ? (
+            <SymlinkIconWrapper>
+              <FolderTreeIcon isOpen={isExpanded} />
+            </SymlinkIconWrapper>
+          ) : (
+            <FolderTreeIcon isOpen={isExpanded} />
+          )}
           {isRenaming ? (
             <InlineRenameInput
               initialName={node.name}
@@ -820,6 +831,12 @@ function FileTreeNode({
       useEditorStore.getState().clearForCustomTab();
       return;
     }
+    if (lowerPath.endsWith(".csv") || lowerPath.endsWith(".tsv")) {
+      const fileName = node.fullPath.split("/").pop() ?? node.fullPath;
+      useTabStore.getState().openTab(node.fullPath, "csv", fileName, null);
+      useEditorStore.getState().clearForCustomTab();
+      return;
+    }
     if (lowerPath.endsWith(".excalidraw")) {
       const fileName = node.fullPath.split("/").pop() ?? node.fullPath;
       useTabStore.getState().openTab(node.fullPath, "excalidraw", fileName, null);
@@ -862,7 +879,13 @@ function FileTreeNode({
       onMouseDown={isRenaming ? undefined : (e) => onMouseDown(e, node)}
     >
       <IndentGuides depth={depth} />
-      <NoteTypeIcon noteType={node.note_type} fileName={node.name} />
+      {node.isSymlink ? (
+        <SymlinkIconWrapper>
+          <NoteTypeIcon noteType={node.note_type} fileName={node.name} />
+        </SymlinkIconWrapper>
+      ) : (
+        <NoteTypeIcon noteType={node.note_type} fileName={node.name} />
+      )}
       {isRenaming ? (
         <InlineRenameInput
           initialName={node.name}
@@ -920,6 +943,7 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
   const activePlainFilePath = useEditorStore((s) => s.activePlainFile?.path);
   const activeFilePath = activeNotePath ?? activePlainFilePath;
   const workspaceFiles = useGraphStore((s) => s.workspaceFiles);
+  const workspaceSymlinks = useGraphStore((s) => s.workspaceSymlinks);
 
   // ── Reorder state ──
   const [reorderIndicator, setReorderIndicator] = useState<{
@@ -939,7 +963,7 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
       el?.scrollIntoView({ block: "nearest" });
     });
   }, [activeFilePath, autoRevealFile]);
-  const tree = useMemo(() => buildTree(nodes, emptyFolders, workspaceFiles, fileSortOrder, customFileOrder), [nodes, emptyFolders, workspaceFiles, fileSortOrder, customFileOrder]);
+  const tree = useMemo(() => buildTree(nodes, emptyFolders, workspaceFiles, fileSortOrder, customFileOrder, workspaceSymlinks), [nodes, emptyFolders, workspaceFiles, fileSortOrder, customFileOrder, workspaceSymlinks]);
 
   const filtered = useMemo(
     () => (filter.trim() ? fuzzyFilterTree(tree, filter.trim()) : tree),

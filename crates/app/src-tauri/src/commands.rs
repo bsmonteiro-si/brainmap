@@ -546,12 +546,17 @@ pub fn delete_folder(
 
     // Collect edges and folder nodes before deletion, then perform deletion in one lock
     let (result, edges_before, removed_folder_nodes) = state.with_slot_mut(&root, |slot| {
-        // Register expected writes
+        // Register expected writes — but only for notes whose physical file
+        // is actually being removed. Notes whose path crosses a symlink are
+        // detached (in-memory only; the canonical file at the symlink target
+        // survives), so no FS event fires at those paths and registering an
+        // expected write would leak the entry.
         let note_abs_paths: Vec<std::path::PathBuf> = slot
             .workspace
             .notes
             .keys()
             .filter(|p| p.as_str().starts_with(&prefix))
+            .filter(|p| !handlers::path_crosses_symlink(&slot.workspace.root, p.as_str()))
             .map(|p| slot.workspace.root.join(p.as_str()))
             .collect();
 
@@ -692,6 +697,11 @@ pub fn create_plain_file(
 #[tauri::command]
 pub fn read_plain_file(state: State<'_, AppState>, path: String) -> Result<PlainFileDto, String> {
     state.with_active(|ws| handlers::handle_read_plain_file(ws, &path))
+}
+
+#[tauri::command]
+pub fn read_csv_file(state: State<'_, AppState>, path: String) -> Result<PlainFileDto, String> {
+    state.with_active(|ws| handlers::handle_read_csv_file(ws, &path))
 }
 
 #[tauri::command]
@@ -863,6 +873,11 @@ pub fn convert_to_note(
 #[tauri::command]
 pub fn list_workspace_files(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     state.with_active(|ws| Ok(handlers::handle_list_workspace_files(ws)))
+}
+
+#[tauri::command]
+pub fn list_workspace_symlinks(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state.with_active(|ws| Ok(handlers::handle_list_workspace_symlinks(ws)))
 }
 
 #[tauri::command]

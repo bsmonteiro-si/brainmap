@@ -22,18 +22,29 @@ vi.mock("./graphStore", () => ({
   },
 }));
 
-// Mock tabStore for tab management
+// Mock tabStore for tab management. Mutable `mockTabState` so individual tests
+// can override `getTab` to exercise the existing-tab branch.
+const mockTabState: {
+  activeTabId: string | null;
+  getTab: (id: string) => unknown;
+  openTab: ReturnType<typeof vi.fn>;
+  activateTab: ReturnType<typeof vi.fn>;
+  updateTabState: ReturnType<typeof vi.fn>;
+  tabs: unknown[];
+} = {
+  activeTabId: null,
+  getTab: () => undefined,
+  openTab: vi.fn(),
+  activateTab: vi.fn(),
+  updateTabState: vi.fn(),
+  tabs: [],
+};
+
 vi.mock("./tabStore", () => ({
   useTabStore: {
-    getState: () => ({
-      activeTabId: null,
-      getTab: () => undefined,
-      openTab: vi.fn(),
-      activateTab: vi.fn(),
-      updateTabState: vi.fn(),
-      tabs: [],
-    }),
+    getState: () => mockTabState,
   },
+  isUntitledTab: (id: string) => id.startsWith("untitled:"),
 }));
 
 const sampleNote = {
@@ -55,6 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useEditorStore.setState({
     activeNote: null,
+    activePlainFile: null,
     isLoading: false,
     isDirty: false,
     conflictState: "none",
@@ -70,6 +82,8 @@ beforeEach(() => {
     _rawDirty: false,
     scrollTop: 0,
     cursorPos: 0,
+    plainFileError: null,
+    plainFileErrorPath: null,
   });
 });
 
@@ -593,5 +607,154 @@ describe("raw view mode", () => {
     expect(useEditorStore.getState().isDirty).toBe(true);
     expect(useEditorStore.getState()._rawDirty).toBe(true);
     expect(useEditorStore.getState().savingInProgress).toBe(false);
+  });
+});
+
+describe("plain file size errors", () => {
+  const TOO_LARGE_ERROR = new Error(
+    "PLAIN_FILE_TOO_LARGE: File too large to display (17.0 MB). Maximum supported size is 5 MB. Open the file in an external application."
+  );
+
+  it("openPlainFile records plainFileError + plainFileErrorPath and nulls active state on oversize", async () => {
+    // Prior note state must not leak into the placeholder guard.
+    useEditorStore.setState({ activeNote: sampleNote });
+    mockApi.readPlainFile.mockRejectedValue(TOO_LARGE_ERROR);
+
+    await useEditorStore.getState().openPlainFile("data/big.csv");
+
+    const state = useEditorStore.getState();
+    expect(state.activePlainFile).toBeNull();
+    expect(state.activeNote).toBeNull();
+    expect(state.isUntitledTab).toBe(false);
+    expect(state.plainFileError).toMatch(/File too large to display/);
+    expect(state.plainFileError).not.toMatch(/PLAIN_FILE_TOO_LARGE/);
+    expect(state.plainFileErrorPath).toBe("data/big.csv");
+    expect(state.isLoading).toBe(false);
+  });
+
+  it("openPlainFile clears plainFileError on subsequent successful open", async () => {
+    mockApi.readPlainFile.mockRejectedValueOnce(TOO_LARGE_ERROR);
+    await useEditorStore.getState().openPlainFile("data/big.csv");
+    expect(useEditorStore.getState().plainFileError).not.toBeNull();
+
+    mockApi.readPlainFile.mockResolvedValueOnce({ path: "data/small.txt", body: "ok", binary: false });
+    await useEditorStore.getState().openPlainFile("data/small.txt");
+
+    const state = useEditorStore.getState();
+    expect(state.plainFileError).toBeNull();
+    expect(state.plainFileErrorPath).toBeNull();
+    expect(state.activePlainFile).toEqual({ path: "data/small.txt", body: "ok", binary: false });
+  });
+
+  it("CLEAN_EDITOR_STATE clears plainFileError (regression guard for new-tab branches)", async () => {
+    // openPlainFile new-tab branch uses `set({ ...CLEAN_EDITOR_STATE, ... })` before the read.
+    // If plainFileError is missing from CLEAN_EDITOR_STATE, a stale error from a prior tab will leak.
+    mockApi.readPlainFile.mockResolvedValueOnce({ path: "fresh.txt", body: "x", binary: false });
+    useEditorStore.setState({ plainFileError: "stale error", plainFileErrorPath: "old/path" });
+
+    await useEditorStore.getState().openPlainFile("fresh.txt");
+
+    const state = useEditorStore.getState();
+    expect(state.plainFileError).toBeNull();
+    expect(state.plainFileErrorPath).toBeNull();
+  });
+
+  it("clearForCustomTab clears plainFileError and plainFileErrorPath", async () => {
+    useEditorStore.setState({ plainFileError: "stale error", plainFileErrorPath: "old/path" });
+
+    await useEditorStore.getState().clearForCustomTab();
+
+    const state = useEditorStore.getState();
+    expect(state.plainFileError).toBeNull();
+    expect(state.plainFileErrorPath).toBeNull();
+  });
+
+  it("clear() clears plainFileError and plainFileErrorPath", () => {
+    useEditorStore.setState({ plainFileError: "stale error", plainFileErrorPath: "old/path" });
+
+    useEditorStore.getState().clear();
+
+    const state = useEditorStore.getState();
+    expect(state.plainFileError).toBeNull();
+    expect(state.plainFileErrorPath).toBeNull();
+  });
+
+  it("openPlainFile leaves the error state clean for non-too-large errors", async () => {
+    mockApi.readPlainFile.mockRejectedValue(new Error("File not found"));
+
+    await useEditorStore.getState().openPlainFile("missing.txt");
+
+    const state = useEditorStore.getState();
+    expect(state.plainFileError).toBeNull();
+    expect(state.plainFileErrorPath).toBeNull();
+    expect(state.isLoading).toBe(false);
+  });
+
+  it("existing-tab oversize reject nulls prior activeNote and records the error", async () => {
+    // Simulate: user viewing a markdown note; they click an existing plain-file
+    // tab whose on-disk file has now grown past the cap. The existing-tab branch
+    // of `openPlainFile` runs; only `{ isLoading: true, plainFileError: null, ... }`
+    // is set before the await, so `activeNote` is NOT zeroed by CLEAN_EDITOR_STATE.
+    // `handlePlainFileReadError` must null `activeNote` itself or the EditorPanel
+    // guard `!activeNote` will fail and the old note body will render.
+    const previousGetTab = mockTabState.getTab;
+    mockTabState.getTab = () => ({
+      id: "data/big.csv",
+      kind: "plain-file",
+      editedBody: null,
+      isDirty: false,
+      conflictState: "none",
+      viewMode: "edit",
+      scrollTop: 0,
+      cursorPos: 0,
+    });
+    try {
+      useEditorStore.setState({ activeNote: sampleNote });
+      mockApi.readPlainFile.mockRejectedValue(TOO_LARGE_ERROR);
+
+      await useEditorStore.getState().openPlainFile("data/big.csv");
+
+      const state = useEditorStore.getState();
+      expect(state.activeNote).toBeNull();
+      expect(state.activePlainFile).toBeNull();
+      expect(state.plainFileError).toMatch(/File too large to display/);
+      expect(state.plainFileErrorPath).toBe("data/big.csv");
+      expect(state.isLoading).toBe(false);
+    } finally {
+      mockTabState.getTab = previousGetTab;
+    }
+  });
+
+  it("same-tab re-open with non-oversize error after oversize clears stale placeholder", async () => {
+    // Finding G: the existing-tab branch now pre-clears plainFileError before
+    // the read, so a subsequent non-oversize error on the same tab does not
+    // leave the stale oversize placeholder visible.
+    const previousGetTab = mockTabState.getTab;
+    mockTabState.getTab = () => ({
+      id: "flaky.txt",
+      kind: "plain-file",
+      editedBody: null,
+      isDirty: false,
+      conflictState: "none",
+      viewMode: "edit",
+      scrollTop: 0,
+      cursorPos: 0,
+    });
+    try {
+      // First open: oversize. handlePlainFileReadError records the error.
+      mockApi.readPlainFile.mockRejectedValueOnce(TOO_LARGE_ERROR);
+      await useEditorStore.getState().openPlainFile("flaky.txt");
+      expect(useEditorStore.getState().plainFileError).not.toBeNull();
+
+      // Second open on same tab: a different failure (e.g., file deleted).
+      mockApi.readPlainFile.mockRejectedValueOnce(new Error("File vanished"));
+      await useEditorStore.getState().openPlainFile("flaky.txt");
+
+      const state = useEditorStore.getState();
+      expect(state.plainFileError).toBeNull();
+      expect(state.plainFileErrorPath).toBeNull();
+    } finally {
+      mockTabState.getTab = previousGetTab;
+    }
   });
 });

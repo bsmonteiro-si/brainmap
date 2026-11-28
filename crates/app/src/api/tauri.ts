@@ -123,6 +123,10 @@ export class TauriBridge implements BrainMapAPI {
     return invoke<string[]>("list_workspace_files");
   }
 
+  async listWorkspaceSymlinks(): Promise<string[]> {
+    return invoke<string[]>("list_workspace_symlinks");
+  }
+
   async createPlainFile(path: string, body?: string): Promise<string> {
     return invoke<string>("create_plain_file", { path, body });
   }
@@ -133,6 +137,10 @@ export class TauriBridge implements BrainMapAPI {
 
   async readPlainFile(path: string): Promise<PlainFileDetail> {
     return invoke<PlainFileDetail>("read_plain_file", { path });
+  }
+
+  async readCsvFile(path: string): Promise<PlainFileDetail> {
+    return invoke<PlainFileDetail>("read_csv_file", { path });
   }
 
   async resolveImagePath(path: string): Promise<PdfFileMeta> {

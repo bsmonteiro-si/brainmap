@@ -5,6 +5,7 @@ import { useNavigationStore } from "./navigationStore";
 import { useTabStore, isUntitledTab } from "./tabStore";
 import { log } from "../utils/logger";
 import { formatMarkdownTables } from "../components/Editor/tableFormatter";
+import { isPlainFileTooLargeError, extractPlainFileErrorMessage } from "../api/errors";
 
 export type EditableFrontmatter = Pick<NoteDetail, 'title' | 'note_type' | 'tags' | 'status' | 'source' | 'summary' | 'extra'>;
 
@@ -31,6 +32,14 @@ interface EditorState {
   _rawDirty: boolean;
   scrollTop: number;
   cursorPos: number;
+  /** User-facing message when the current plain-file tab cannot be loaded
+   * (e.g., file exceeds the size cap). Null when the file loaded normally. */
+  plainFileError: string | null;
+  /** Path the `plainFileError` was recorded for. The EditorPanel renders the
+   * placeholder only when this matches the active tab id, so closing or
+   * switching away from the erroring tab does not flash the placeholder
+   * against an unrelated neighbor tab. */
+  plainFileErrorPath: string | null;
 
   openNote: (path: string) => Promise<void>;
   openPlainFile: (path: string) => Promise<void>;
@@ -88,7 +97,35 @@ const CLEAN_EDITOR_STATE = {
   _rawDirty: false,
   scrollTop: 0,
   cursorPos: 0,
+  plainFileError: null as string | null,
+  plainFileErrorPath: null as string | null,
 };
+
+/** Shared handler for `api.readPlainFile` rejections. Routes `PLAIN_FILE_TOO_LARGE`
+ * errors to user-visible `plainFileError` state; falls back to logging for other errors.
+ * Always resets `isLoading`. Clears stale `activeNote`/`activePlainFile` on oversize
+ * so the placeholder can render (the guard in `EditorPanel` requires both to be null).
+ */
+function handlePlainFileReadError(
+  set: (partial: Partial<EditorState>) => void,
+  path: string,
+  error: unknown,
+): void {
+  if (isPlainFileTooLargeError(error)) {
+    log.warn("stores::editor", "plain file too large", { path, error: String(error) });
+    set({
+      activeNote: null,
+      activePlainFile: null,
+      isUntitledTab: false,
+      plainFileError: extractPlainFileErrorMessage(error),
+      plainFileErrorPath: path,
+      isLoading: false,
+    });
+  } else {
+    log.error("stores::editor", "failed to open plain file", { path, error: String(error) });
+    set({ isLoading: false });
+  }
+}
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   activeNote: null,
@@ -109,6 +146,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   _rawDirty: false,
   scrollTop: 0,
   cursorPos: 0,
+  plainFileError: null,
+  plainFileErrorPath: null,
 
   openNote: async (path: string) => {
     const { activeNote, isLoading } = get();
@@ -161,16 +200,25 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           _rawDirty: existingTab.viewMode === "raw" && existingTab.isDirty,
           scrollTop: existingTab.scrollTop,
           cursorPos: existingTab.cursorPos,
+          plainFileError: null,
+          plainFileErrorPath: null,
         });
         useNavigationStore.getState().push(path);
-        // Re-fetch raw content if tab was in raw mode
+        // Re-fetch raw content if tab was in raw mode. The note body is already
+        // loaded via `readNote`, so on raw-fetch failure we fall back to edit
+        // mode and warn — no user-visible placeholder because `activeNote` is
+        // populated and the note content remains displayable.
         if (existingTab.viewMode === "raw") {
           api.readPlainFile(path).then(file => {
             if (get().viewMode === "raw" && get().activeNote?.path === path) {
               set({ rawContent: file.body });
             }
           }).catch(e => {
-            log.error("stores::editor", "failed to fetch raw content on tab restore", { path, error: String(e) });
+            if (isPlainFileTooLargeError(e)) {
+              log.warn("stores::editor", "raw content too large on tab restore", { path, error: String(e) });
+            } else {
+              log.error("stores::editor", "failed to fetch raw content on tab restore", { path, error: String(e) });
+            }
             set({ viewMode: "edit", rawContent: null });
             useTabStore.getState().updateTabState(path, { viewMode: "edit" });
           });
@@ -221,7 +269,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const existingTab = tabStore.getTab(path);
     if (existingTab) {
       tabStore.activateTab(path);
-      set({ isLoading: true });
+      // Clear any stale oversize-error state so a same-tab re-open does not
+      // flash the prior error while the new read is in flight.
+      set({ isLoading: true, plainFileError: null, plainFileErrorPath: null });
       try {
         const api = await getAPI();
         const file = await api.readPlainFile(path);
@@ -243,11 +293,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           _rawDirty: false,
           scrollTop: existingTab.scrollTop,
           cursorPos: existingTab.cursorPos,
+          plainFileError: null,
+          plainFileErrorPath: null,
         });
         useNavigationStore.getState().push(path);
       } catch (e) {
-        log.error("stores::editor", "failed to open plain file", { path, error: String(e) });
-        set({ isLoading: false });
+        handlePlainFileReadError(set, path, e);
       }
       return;
     }
@@ -262,8 +313,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set({ activePlainFile: file, isLoading: false });
       useNavigationStore.getState().push(path);
     } catch (e) {
-      log.error("stores::editor", "failed to open plain file", { path, error: String(e) });
-      set({ isLoading: false });
+      // Still open the tab so the placeholder has a home, even on oversize.
+      if (isPlainFileTooLargeError(e)) {
+        const fileName = path.split("/").pop() ?? path;
+        tabStore.openTab(path, "plain-file", fileName, null);
+        useNavigationStore.getState().push(path);
+      }
+      handlePlainFileReadError(set, path, e);
     }
   },
 
@@ -331,6 +387,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       cursorPos: tab.cursorPos,
       isLoading: false,
       savingInProgress: false,
+      plainFileError: null,
+      plainFileErrorPath: null,
     });
   },
 
@@ -350,7 +408,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const file = await api.readPlainFile(activePlainFile.path);
         set({ activePlainFile: file });
       } catch (e) {
-        log.error("stores::editor", "failed to refresh plain file", { error: String(e) });
+        if (isPlainFileTooLargeError(e)) {
+          log.warn("stores::editor", "plain file too large on refresh", { path: activePlainFile.path, error: String(e) });
+          set({
+            activePlainFile: null,
+            plainFileError: extractPlainFileErrorMessage(e),
+            plainFileErrorPath: activePlainFile.path,
+          });
+        } else {
+          log.error("stores::editor", "failed to refresh plain file", { error: String(e) });
+        }
       }
     }
   },
@@ -600,7 +667,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const file = await api.readPlainFile(activePlainFile.path);
         set({ activePlainFile: file, conflictState: "none" });
       } catch (e) {
-        log.error("stores::editor", "failed to reload plain file", { error: String(e) });
+        if (isPlainFileTooLargeError(e)) {
+          log.warn("stores::editor", "plain file grew past cap during external change", { path: activePlainFile.path, error: String(e) });
+          set({
+            activePlainFile: null,
+            conflictState: "none",
+            plainFileError: extractPlainFileErrorMessage(e),
+            plainFileErrorPath: activePlainFile.path,
+          });
+        } else {
+          log.error("stores::editor", "failed to reload plain file", { error: String(e) });
+        }
       }
     }
   },
@@ -626,9 +703,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           set({ activePlainFile: file });
         }
       } catch (e) {
-        log.error("stores::editor", "failed to accept external changes", { error: String(e) });
-        // Re-mark as dirty since we couldn't load the external version
-        set({ isDirty: true, conflictState: "external-change" });
+        if (isPlainFileTooLargeError(e)) {
+          // Only the activePlainFile branch can reach this with a placeholder-
+          // renderable state; the activeNote raw-refresh branch keeps the note
+          // visible and just warns.
+          const failedPath = activePlainFile?.path ?? activeNote?.path ?? "";
+          log.warn("stores::editor", "plain file too large on accept-theirs", { path: failedPath, error: String(e) });
+          if (activePlainFile) {
+            set({
+              activePlainFile: null,
+              plainFileError: extractPlainFileErrorMessage(e),
+              plainFileErrorPath: activePlainFile.path,
+            });
+          }
+        } else {
+          log.error("stores::editor", "failed to accept external changes", { error: String(e) });
+          // Re-mark as dirty since we couldn't load the external version
+          set({ isDirty: true, conflictState: "external-change" });
+        }
       }
     } else {
       set({ conflictState: "none" });
@@ -657,7 +749,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               set({ rawContent: file.body });
             }
           }).catch(e => {
-            log.error("stores::editor", "failed to fetch raw content", { error: String(e) });
+            if (isPlainFileTooLargeError(e)) {
+              log.warn("stores::editor", "raw content too large on setViewMode", { path: note.path, error: String(e) });
+            } else {
+              log.error("stores::editor", "failed to fetch raw content", { error: String(e) });
+            }
             set({ viewMode: "edit", rawContent: null });
             const tid = useTabStore.getState().activeTabId;
             if (tid) useTabStore.getState().updateTabState(tid, { viewMode: "edit" });
@@ -708,7 +804,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       await get().saveNote();
     }
 
-    // 3. Clear editor state — custom viewer (PDF, Excalidraw, etc.) manages its own state
+    // 3. Clear editor state. Custom viewer (PDF, Excalidraw, etc.) manages its own state.
     set({
       activeNote: null,
       activePlainFile: null,
@@ -720,6 +816,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       conflictState: "none",
       rawContent: null,
       _rawDirty: false,
+      plainFileError: null,
+      plainFileErrorPath: null,
     });
   },
 
@@ -743,6 +841,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       _rawDirty: false,
       scrollTop: 0,
       cursorPos: 0,
+      plainFileError: null,
+      plainFileErrorPath: null,
     });
   },
 }));

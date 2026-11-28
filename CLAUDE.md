@@ -8,7 +8,27 @@ Structured markdown -> interactive visual knowledge graph.
 
 ## Verification
 
-Run `./scripts/check.sh` before committing. Activate hook: `git config core.hooksPath .githooks`
+Run `./scripts/check.sh` before committing.
+
+Git hooks live in `.githooks/` and are inactive until wired up. There are two ways to do it:
+
+- `git config core.hooksPath .githooks` activates every hook: `pre-push` (runs `check.sh` before each push) plus the app install hooks below.
+- `ln -sf ../../.githooks/post-commit .git/hooks/post-commit && ln -sf ../../.githooks/post-commit .git/hooks/post-merge` activates only the app install hooks and leaves pushes unchecked. Use this when `core.hooksPath` points at `.git/hooks`.
+
+## Installed App (macOS)
+
+`./scripts/install-app.sh` builds a release bundle from the working tree and installs it as `/Applications/BrainMap.app`. The `post-commit` and `post-merge` hooks run it with `--background --if-changed`, so the installed app is refreshed after every commit or merge on `main`. A `git reset`, `git rebase`, or `git stash pop` does not trigger a build; the next commit or a manual `./scripts/install-app.sh --if-changed` picks the change up, and `--status` reports `stale` until then. Agent worktrees and other branches never trigger it. Set `BRAINMAP_SKIP_APP_INSTALL=1` to skip it for one git command.
+
+- The build uses the working tree as it is. Uncommitted changes under `crates/app`, `crates/core`, and the root `Cargo.toml` are part of the installed app, by the developer's choice, so the installed app matches what dev mode runs. A half-finished edit can therefore fail a hook build; the previous app stays installed and a notification points at the log.
+- `--if-changed` compares a content fingerprint of those paths (tracked and untracked files, ignored files excluded, plus `crates/app/src-tauri/Cargo.lock`) with the fingerprint recorded at the last install. A docs-only commit does not rebuild. Committing work that was already installed does not rebuild either.
+- `./scripts/install-app.sh --status` prints `HEAD`, whether the tree has uncommitted changes, what is installed, whether it is current, and whether a build is running. Use it to answer "is the installed app up to date?".
+- State lives in `~/.brainmap/app-install/`: `install.log` (the last build and the checks since; the build before it is in `install.log.1`), `installed` (fingerprint, `HEAD`, and tree state of the last install), and the lock. A failed build leaves the installed app untouched. Builds are incremental and reuse `crates/app/src-tauri/target/release`. A `stale` state with an idle build and no new log entry means a background request failed before it could log; run `./scripts/install-app.sh --if-changed` in the foreground to see the error.
+- Only one build runs at a time. An `--if-changed` request that arrives during a build is coalesced into one follow-up check when the build finishes. A run without `--if-changed` during a build exits non-zero without forcing a rebuild, and the running build still checks for changes again when it finishes. To stop a running build, `pkill -f "tauri build"`; it is then logged as failed and the installed app stays as it was.
+- A running BrainMap is not restarted. The new version loads on the next launch.
+- The install skips the `tsc` type check and bundles with `vite build` only, matching what dev mode runs. Type errors are `check.sh`'s concern.
+- The script deletes the bundle from `target/` on every exit. Never leave a `BrainMap.app` under `target/`: the macOS Apps view lists every `.app` on disk and would show BrainMap twice.
+- Every build has a new ad hoc code signature, so macOS may ask again for folder access after an update.
+- Tests: `./scripts/install-app.test.sh` (stubbed build in throwaway repositories, also the first step of `check.sh` on macOS). Update it together with the script.
 
 ## Building and Testing
 
@@ -38,6 +58,7 @@ Frontmatter: `title`, `type`, `tags`, `status`, `created`, `modified`, `source`,
 - Diagnosis-first debugging: When debugging, state your hypothesis for the root cause before editing source files. If a first fix doesn't work, add `log.debug` output and read the logs before attempting a second fix — do not guess twice in a row. For structured debugging, use the `/bugfix` skill. For complex cross-cutting bugs, use the `/debug-team` skill.
 - CSS verification: Before writing CSS, read existing styles on the target element and its parent chain to check for specificity conflicts. For subtle visual properties (shadow, opacity, border, gradient), state the minimum visible value — e.g., box-shadow opacity below 0.15 is invisible on dark backgrounds. For structured UI fixes, use the `/ui-fix` skill.
 - Testing: Follow `docs/extension-guides/add-unit-test.md`. Frontend tests use real Zustand stores with mocked API bridge — never mock stores in store tests. DOM queries use `getByRole`/`getByLabelText`/`getByText` — never CSS class selectors. Cross-store mocks use `createMockStore` from `test-utils/storeMocks.ts` — never hand-typed objects. New Tauri handlers require tests in `handlers.rs`. New `TauriBridge` methods require contract tests in `apiBridge.contract.test.ts`. Rust tests use `tempfile::TempDir` per test — never shared mutable state. MCP tool tests verify response schema, not just `success == true`.
+- Symlinks: file tree shows all reachable paths (no dedup) so users see what they aliased; graph indexer dedupes by canonical path so `[[link]]` resolution and `id` uniqueness stay correct. Watcher registers an extra recursive watch on each out-of-workspace canonical target and rewrites event paths back to the in-workspace prefix; `BRAINMAP_DISABLE_SYMLINK_WATCH=1` opts out for slow filesystems. Deleting a folder that is a symlink uses `Workspace::detach_note` plus `fs::remove_file` and never recurses into the target; deleting a regular folder that contains an inner symlinked subdir routes notes whose path crosses the symlink through `detach_note` instead of `delete_note` (otherwise `delete_note` would `fs::remove_file` and OS-follow). Per-tool exceptions: `import_files` does not copy symlinks (imports are copies). See `docs/06-architecture.md` for details.
 - Todo capture: When you notice something outside the current task's scope — a potential improvement, an unvalidated assumption, a friction point, or tech debt — write it to `.claude/todo/` rather than ignoring it or fixing it in-band. Mention any items added at the end of your response.
 
 ## Platform Gotchas Index

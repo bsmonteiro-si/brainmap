@@ -12,7 +12,9 @@ import { ExcalidrawEditor } from "./ExcalidrawEditor";
 import { CanvasEditor } from "./CanvasEditor";
 import { ImageViewer } from "./ImageViewer";
 import { VideoViewer } from "./VideoViewer";
+import { CsvViewer } from "./CsvViewer";
 import { DocumentOutline } from "./DocumentOutline";
+import { PlainFileErrorPlaceholder } from "./PlainFileErrorPlaceholder";
 import { getNodeColor } from "../GraphView/graphStyles";
 import type { EditorView } from "@codemirror/view";
 
@@ -34,6 +36,8 @@ export function EditorPanel() {
   const setViewMode = useEditorStore((s) => s.setViewMode);
   const editedBody = useEditorStore((s) => s.editedBody);
   const rawContent = useEditorStore((s) => s.rawContent);
+  const plainFileError = useEditorStore((s) => s.plainFileError);
+  const plainFileErrorPath = useEditorStore((s) => s.plainFileErrorPath);
   const scrollTop = useEditorStore((s) => s.scrollTop);
   const cursorPos = useEditorStore((s) => s.cursorPos);
   const tabs = useTabStore((s) => s.tabs);
@@ -111,12 +115,35 @@ export function EditorPanel() {
     );
   }
 
+  if (activeTab?.kind === "csv") {
+    return (
+      <div className="editor-panel-container">
+        <CsvViewer path={activeTab.path} />
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="editor-panel-container">
         <div className="editor-placeholder">Loading note...</div>
       </div>
     );
+  }
+
+  // Plain file size-error placeholder (shown instead of mounting CodeMirror + MarkdownPreview
+  // for files that exceed the IPC-load cap in the Rust handler). Gate on
+  // `plainFileErrorPath === activeTabId` so closing or switching away from the
+  // erroring tab does not render the placeholder against a neighbor tab before
+  // its `openNote`/`openPlainFile` clears the error state.
+  if (
+    plainFileError &&
+    plainFileErrorPath &&
+    activeTabId === plainFileErrorPath &&
+    !activeNote &&
+    !activePlainFile
+  ) {
+    return <PlainFileErrorPlaceholder path={plainFileErrorPath} message={plainFileError} />;
   }
 
   // Plain file view
@@ -142,6 +169,15 @@ export function EditorPanel() {
     }
 
     const body = editedBody ?? activePlainFile.body;
+    // Non-markdown plain files (.csv, .txt, .log, .json, etc.) must skip the
+    // markdown-aware pipeline. `MarkdownPreview` runs remark-gfm + rehype-raw
+    // across the full document, and `MarkdownEditor`'s decoration extensions
+    // (`markdownDecorations`, `imageDecorations`, ...) iterate the entire
+    // syntax tree on every update \u2014 both block the main thread at multi-MB
+    // sizes. `raw={true}` bypasses the decoration extensions; skipping the
+    // preview mount avoids the markdown parse entirely.
+    const lowerPath = activePlainFile.path.toLowerCase();
+    const isMarkdownPlainFile = lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown");
 
     return (
       <div className="editor-panel-container">
@@ -154,16 +190,20 @@ export function EditorPanel() {
                   onClick={() => setViewMode("edit")}
                   type="button"
                 >Edit</button>
-                <button
-                  className={`editor-view-btn${viewMode === "preview" ? " editor-view-btn--active" : ""}`}
-                  onClick={() => setViewMode("preview")}
-                  type="button"
-                >Preview</button>
-                <button
-                  className={`editor-view-btn${viewMode === "raw" ? " editor-view-btn--active" : ""}`}
-                  onClick={() => setViewMode("raw")}
-                  type="button"
-                >Raw</button>
+                {isMarkdownPlainFile && (
+                  <>
+                    <button
+                      className={`editor-view-btn${viewMode === "preview" ? " editor-view-btn--active" : ""}`}
+                      onClick={() => setViewMode("preview")}
+                      type="button"
+                    >Preview</button>
+                    <button
+                      className={`editor-view-btn${viewMode === "raw" ? " editor-view-btn--active" : ""}`}
+                      onClick={() => setViewMode("raw")}
+                      type="button"
+                    >Raw</button>
+                  </>
+                )}
               </div>
               <button
                 className={`editor-line-numbers-btn${showLineNumbers ? " editor-line-numbers-btn--active" : ""}`}
@@ -195,9 +235,9 @@ export function EditorPanel() {
               <button onClick={() => resolveConflict("accept-theirs")}>Accept Theirs</button>
             </div>
           )}
-          {viewMode === "edit" && <EditorToolbar editorView={editorViewRef.current} />}
+          {viewMode === "edit" && isMarkdownPlainFile && <EditorToolbar editorView={editorViewRef.current} />}
           <div className="editor-body">
-            <div className={`editor-view-layer${viewMode === "edit" ? " editor-view-layer--active" : ""}`}>
+            <div className={`editor-view-layer${viewMode === "edit" || !isMarkdownPlainFile ? " editor-view-layer--active" : ""}`}>
               <MarkdownEditor
                 notePath={activePlainFile.path}
                 content={body}
@@ -205,24 +245,29 @@ export function EditorPanel() {
                 onViewReady={handleViewReady}
                 restoreScrollTop={scrollTop}
                 restoreCursorPos={cursorPos}
+                raw={!isMarkdownPlainFile}
               />
             </div>
-            <div className={`editor-view-layer${viewMode === "preview" ? " editor-view-layer--active" : ""}`}>
-              <MarkdownPreview content={body} notePath={activePlainFile.path} />
-            </div>
-            <div className={`editor-view-layer${viewMode === "raw" ? " editor-view-layer--active" : ""}`}>
-              {rawContent !== null ? (
-                <MarkdownEditor
-                  key="raw"
-                  notePath={activePlainFile.path}
-                  content={rawContent}
-                  onChange={onRawChange}
-                  raw
-                />
-              ) : viewMode === "raw" ? (
-                <div className="editor-placeholder">Loading raw content...</div>
-              ) : null}
-            </div>
+            {isMarkdownPlainFile && (
+              <>
+                <div className={`editor-view-layer${viewMode === "preview" ? " editor-view-layer--active" : ""}`}>
+                  <MarkdownPreview content={body} notePath={activePlainFile.path} />
+                </div>
+                <div className={`editor-view-layer${viewMode === "raw" ? " editor-view-layer--active" : ""}`}>
+                  {rawContent !== null ? (
+                    <MarkdownEditor
+                      key="raw"
+                      notePath={activePlainFile.path}
+                      content={rawContent}
+                      onChange={onRawChange}
+                      raw
+                    />
+                  ) : viewMode === "raw" ? (
+                    <div className="editor-placeholder">Loading raw content...</div>
+                  ) : null}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

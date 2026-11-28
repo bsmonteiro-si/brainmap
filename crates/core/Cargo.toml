@@ -23,3 +23,4 @@ logging = ["tracing-subscriber", "tracing-appender"]
 
 [dev-dependencies]
 tempfile = "3"
+proptest = "1"

@@ -5,7 +5,7 @@ vi.mock("@xyflow/react", () => ({
   ReactFlow: () => null,
   Controls: () => null,
   Background: () => null,
-  ReactFlowProvider: ({ children }: { children: React.ReactNode }) => children,
+  ReactFlowProvider: ({ children }: { children: unknown }) => children,
   useNodesState: () => [[], vi.fn(), vi.fn()],
   useEdgesState: () => [[], vi.fn(), vi.fn()],
   useReactFlow: () => ({ toObject: vi.fn(), setViewport: vi.fn() }),
@@ -27,7 +27,7 @@ vi.mock("../../utils/logger", () => ({
   log: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
 }));
 
-describe("Canvas tab integration", () => {
+describe("Canvas tab kind in tabStore", () => {
   beforeEach(() => {
     useTabStore.getState().reset();
   });
@@ -53,6 +53,7 @@ describe("Canvas tab integration", () => {
     expect(useTabStore.getState().tabs).toHaveLength(0);
   });
 
+  // TODO: Move to tabActions.test.ts in Phase 2
   it("navigateToActiveTab handles canvas tabs via clearForCustomTab", async () => {
     const { useEditorStore } = await import("../../stores/editorStore");
     const clearSpy = vi.spyOn(useEditorStore.getState(), "clearForCustomTab");

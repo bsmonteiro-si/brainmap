@@ -98,7 +98,7 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             {
                 // No-op in release builds — MCP plugin is dev-only
-                tauri::plugin::Builder::new("mcp-noop").build()
+                tauri::plugin::Builder::<_, ()>::new("mcp-noop").build()
             }
         })
         .manage(AppState::new())
@@ -130,8 +130,10 @@ pub fn run() {
             commands::create_folder,
             commands::delete_folder,
             commands::list_workspace_files,
+            commands::list_workspace_symlinks,
             commands::create_plain_file,
             commands::read_plain_file,
+            commands::read_csv_file,
             commands::delete_plain_file,
             commands::move_plain_file,
             commands::resolve_image_path,

@@ -21,7 +21,13 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
     for entry in std::fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
         let dest_path = dst.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let ftype = entry.file_type().unwrap();
+        // Skip symlinks (e.g., seed/External-Linked) — handlers.rs tests
+        // exercise the symlink path in dedicated fixtures.
+        if ftype.is_symlink() {
+            continue;
+        }
+        if ftype.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path);
         } else {
             std::fs::copy(entry.path(), &dest_path).unwrap();
@@ -60,6 +66,15 @@ fn test_node_get() {
     let result = call(&mcp, "node_get", serde_json::json!({"path": "Concepts/Causal Inference.md"}));
     assert_eq!(result["success"], true);
     assert_eq!(result["data"]["frontmatter"]["title"], "Causal Inference");
+    // Verify response structure: frontmatter is an object with expected keys
+    let fm = &result["data"]["frontmatter"];
+    assert!(fm.is_object(), "frontmatter should be an object");
+    assert!(fm.get("title").is_some(), "frontmatter missing 'title'");
+    assert!(fm.get("type").is_some(), "frontmatter missing 'type'");
+    assert!(fm.get("created").is_some(), "frontmatter missing 'created'");
+    assert!(fm.get("modified").is_some(), "frontmatter missing 'modified'");
+    // body is a string
+    assert!(result["data"]["body"].is_string(), "body should be a string");
 }
 
 #[test]
@@ -80,6 +95,13 @@ fn test_node_list() {
     let result = call(&mcp, "node_list", serde_json::json!({}));
     assert_eq!(result["success"], true);
     assert!(result["data"]["total"].as_u64().unwrap() >= 30);
+    // Verify response structure: nodes is an array, each with path and title
+    let nodes = result["data"]["nodes"].as_array().expect("nodes should be an array");
+    assert!(!nodes.is_empty(), "nodes array should not be empty");
+    for node in nodes {
+        assert!(node.get("path").is_some(), "each node should have 'path'");
+        assert!(node.get("title").is_some(), "each node should have 'title'");
+    }
 }
 
 #[test]
@@ -140,6 +162,12 @@ fn test_search() {
     let result = call(&mcp, "search", serde_json::json!({"query": "causality"}));
     assert_eq!(result["success"], true);
     assert!(result["data"]["total"].as_u64().unwrap() > 0);
+    // Verify response structure: results is an array, each with path and rank
+    let results = result["data"]["results"].as_array().expect("results should be an array");
+    for r in results {
+        assert!(r.get("path").is_some(), "each search result should have 'path'");
+        assert!(r.get("rank").is_some(), "each search result should have 'rank'");
+    }
 }
 
 // -- Graph tools --
@@ -156,6 +184,14 @@ fn test_find_path() {
     assert_eq!(result["success"], true);
     assert_eq!(result["data"]["found"], true);
     assert!(result["data"]["hops"].as_u64().unwrap() >= 1);
+    // Verify response structure: path is an array of hop objects
+    let path = result["data"]["path"].as_array().expect("path should be an array");
+    assert!(!path.is_empty(), "path should have at least one hop");
+    for hop in path {
+        assert!(hop.get("source").is_some(), "each hop should have 'source'");
+        assert!(hop.get("target").is_some(), "each hop should have 'target'");
+        assert!(hop.get("rel").is_some(), "each hop should have 'rel'");
+    }
 }
 
 #[test]
@@ -168,7 +204,12 @@ fn test_neighbors() {
         "depth": 1
     }));
     assert_eq!(result["success"], true);
-    assert!(result["data"]["nodes"].as_array().unwrap().len() > 1);
+    let nodes = result["data"]["nodes"].as_array().expect("nodes should be an array");
+    assert!(nodes.len() > 1);
+    // Verify each node has a path key (Subgraph serializes NodeData)
+    for node in nodes {
+        assert!(node.get("path").is_some(), "each neighbor node should have 'path'");
+    }
 }
 
 #[test]
@@ -194,6 +235,9 @@ fn test_status() {
     let result = call(&mcp, "status", serde_json::json!({}));
     assert_eq!(result["success"], true);
     assert!(result["data"]["node_count"].as_u64().unwrap() >= 30);
+    // Verify response structure: status has edge_count and node_count as numbers
+    assert!(result["data"]["edge_count"].as_u64().is_some(), "status should have 'edge_count' as a number");
+    assert!(result["data"]["node_count"].as_u64().is_some(), "status should have 'node_count' as a number");
 }
 
 #[test]
@@ -203,7 +247,13 @@ fn test_validate() {
 
     let result = call(&mcp, "validate", serde_json::json!({}));
     assert_eq!(result["success"], true);
-    assert!(result["data"]["issues"].as_array().unwrap().len() > 0);
+    let issues = result["data"]["issues"].as_array().expect("issues should be an array");
+    assert!(!issues.is_empty());
+    // Verify each issue has severity and message
+    for issue in issues {
+        assert!(issue.get("severity").is_some(), "each issue should have 'severity'");
+        assert!(issue.get("message").is_some(), "each issue should have 'message'");
+    }
 }
 
 #[test]
@@ -214,6 +264,8 @@ fn test_stats() {
     let result = call(&mcp, "stats", serde_json::json!({}));
     assert_eq!(result["success"], true);
     assert!(result["data"]["node_count"].as_u64().unwrap() >= 30);
+    // Verify response structure: stats has nodes_by_type as an object
+    assert!(result["data"]["nodes_by_type"].is_object(), "stats should have 'nodes_by_type' as an object");
 }
 
 #[test]
@@ -223,7 +275,11 @@ fn test_export_json() {
 
     let result = call(&mcp, "export", serde_json::json!({"format": "json"}));
     assert_eq!(result["success"], true);
-    assert!(result["data"]["content"].as_str().unwrap().contains("nodes"));
+    // Parse the content string as JSON and verify it has nodes and edges arrays
+    let content_str = result["data"]["content"].as_str().expect("content should be a string");
+    let parsed: serde_json::Value = serde_json::from_str(content_str).expect("content should be valid JSON");
+    assert!(parsed["nodes"].is_array(), "exported JSON should have 'nodes' array");
+    assert!(parsed["edges"].is_array(), "exported JSON should have 'edges' array");
 }
 
 #[test]
@@ -233,7 +289,9 @@ fn test_export_dot() {
 
     let result = call(&mcp, "export", serde_json::json!({"format": "dot"}));
     assert_eq!(result["success"], true);
-    assert!(result["data"]["content"].as_str().unwrap().contains("digraph"));
+    let dot_content = result["data"]["content"].as_str().expect("content should be a string");
+    assert!(dot_content.contains("digraph"), "DOT export should start with 'digraph'");
+    assert!(dot_content.contains("->"), "DOT export should contain at least one edge declaration");
 }
 
 #[test]
@@ -244,6 +302,8 @@ fn test_config_get() {
     let result = call(&mcp, "config_get", serde_json::json!({}));
     assert_eq!(result["success"], true);
     assert!(result["data"]["note_types"].as_array().unwrap().len() >= 10);
+    // Verify response structure: config has edge_types array
+    assert!(result["data"]["edge_types"].as_array().is_some(), "config should have 'edge_types' array");
 }
 
 #[test]

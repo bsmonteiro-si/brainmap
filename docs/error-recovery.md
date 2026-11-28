@@ -313,6 +313,51 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 
 ---
 
+## PLAIN_FILE_TOO_LARGE
+
+**Rust origin:** `handle_read_plain_file` in `crates/app/src-tauri/src/handlers.rs`. Not a `BrainMapError` variant. The error is a plain `String` prefixed with the `PLAIN_FILE_TOO_LARGE` tag so the frontend can match on it.
+
+**Cause:** The file at the requested path is larger than `MAX_PLAIN_FILE_SIZE_BYTES` (5 MB). Above the cap, loading the full content into IPC and mounting CodeMirror + ReactMarkdown against it freezes the renderer, so the handler rejects up front.
+
+**Symptom:** The editor shows a `PlainFileErrorPlaceholder` with the file name, the message, and a "Open this file in an external application." hint. No editor mount; no markdown parsing.
+
+**Backend log:** `WARN plain file too large path="..." size=... max=5242880` under target `brainmap_app_lib::handlers`.
+
+**Frontend log:** `WARN plain file too large path="..." error="Error: PLAIN_FILE_TOO_LARGE: ..."` under target `stores::editor`.
+
+**AI action:**
+1. Confirm the file extension is a plain-text type (`.csv`, `.txt`, `.log`, etc.). Binary files above the cap also return this error because the size check runs before the UTF-8 check; the suggested action (open externally) is the same.
+2. Suggest opening the file in an external application (Numbers, Excel, a dedicated log viewer).
+3. If the workflow requires viewing the content inside BrainMap, the cap is a fixed constant. Options: raise `MAX_PLAIN_FILE_SIZE_BYTES` (edit source, accept the freeze-risk tradeoff), implement a dedicated viewer for the file type (see `.claude/todo/csv-table-viewer.md`), or add streaming IPC.
+
+**Example:** Opening a 17 MB CSV returns `"PLAIN_FILE_TOO_LARGE: File too large to display (17.0 MB). Maximum supported size is 5 MB. Open the file in an external application."`. Fix: open the file in a CSV viewer outside BrainMap.
+
+**Maintenance protocol:** When changing `MAX_PLAIN_FILE_SIZE_BYTES` or `PLAIN_FILE_TOO_LARGE_TAG` in `handlers.rs`, update the corresponding constant in `crates/app/src/api/errors.ts` and the size figure in the error message above.
+
+---
+
+## BROKEN_SYMLINK_IN_WORKSPACE (diagnostic, not coded)
+
+**Rust origin:** Logged from `scan_md_files` (`crates/core/src/workspace.rs`) and `walk_workspace` (`crates/app/src-tauri/src/handlers.rs`). Not a `BrainMapError` variant. The walker logs and skips the entry.
+
+**Cause:** A symlinked entry inside the workspace points to a target that does not exist (or fails `canonicalize` with `ErrorKind::NotFound`). Typical sources: target moved or deleted; cloned on Windows without `core.symlinks=true` so the symlink materialized as a regular file containing the target text; permission denied on a network share.
+
+**Symptom:** A note that previously appeared in the file tree under a symlinked directory is no longer visible. No error dialog. The graph index does not contain it. The file itself, if it still exists at the canonical target, is unchanged on disk.
+
+**Backend log:** `WARN scan_md_files: skipping broken symlink path="..."` under target `brainmap_core::workspace`. Or `WARN walk_workspace: skipping broken symlink path="..."` under `brainmap_app_lib::handlers`.
+
+**AI action:**
+1. Confirm the symlink target exists: `ls -l seed/External-Linked` or whichever path is logged. If the link prints `???` or the listing reports "No such file or directory", the target is genuinely gone.
+2. Recovery options: (a) re-create the target directory or restore from backup, (b) `rm seed/External-Linked` to remove the dangling link if the alias is no longer wanted, (c) `ln -sf <new-target> seed/External-Linked` to point the link elsewhere.
+3. After recovery, reload the workspace to re-index. The full topology reload picks up the now-resolvable symlink and refreshes the tree.
+4. If the user is on Windows and the issue is `core.symlinks=true` not being set: enable it with `git config --global core.symlinks true` and re-clone, or run as Administrator / enable Developer Mode.
+
+**Example:** After moving `seed-external/Linked-Notes` to `seed-external/Linked-Notes-renamed`, the seed workspace logs `WARN scan_md_files: skipping broken symlink path="seed/External-Linked"`. Fix: re-aim the link with `ln -sf ../seed-external/Linked-Notes-renamed seed/External-Linked` and reload.
+
+**Maintenance protocol:** When changing the broken-symlink log target or message format in `scan_md_files` / `walk_workspace`, update the "Backend log" line above.
+
+---
+
 ## Error Handling Patterns by Interface
 
 ### MCP Server

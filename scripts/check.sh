@@ -2,6 +2,11 @@
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
+if [ "$(uname)" = "Darwin" ]; then
+  echo "=== App installer: script and hook tests ==="
+  ./scripts/install-app.test.sh
+fi
+
 echo "=== Rust workspace: fmt check ==="
 cargo fmt --all -- --check
 

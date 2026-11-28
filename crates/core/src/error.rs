@@ -24,13 +24,20 @@ pub enum BrainMapError {
     },
 
     #[error("link not found: {from} -> {to} ({rel})")]
-    LinkNotFound { from: String, to: String, rel: String },
+    LinkNotFound {
+        from: String,
+        to: String,
+        rel: String,
+    },
 
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
 
     #[error("note has incoming links and cannot be deleted without --force")]
-    HasBacklinks { path: String, backlinks: Vec<(String, String)> },
+    HasBacklinks {
+        path: String,
+        backlinks: Vec<(String, String)>,
+    },
 
     #[error("invalid workspace: {0}")]
     InvalidWorkspace(String),

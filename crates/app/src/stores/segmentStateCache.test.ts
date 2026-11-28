@@ -38,6 +38,7 @@ function setupWorkspaceState() {
     nodes: new Map([["A.md", { path: "A.md", title: "A", note_type: "concept", tags: null }]]),
     edges: [{ source: "A.md", target: "B.md", rel: "related-to", kind: "Explicit" }],
     workspaceFiles: ["A.md", "B.md"],
+    workspaceSymlinks: new Set(),
     selectedNodePath: "A.md",
     expandedNodes: new Set(["A.md"]),
     isLoading: false,
