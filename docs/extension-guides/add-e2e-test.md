@@ -9,6 +9,7 @@ For architecture details and gotchas, see `tests/e2e/README.md`.
 - `file-tree.spec.ts` — Expand/collapse folders, visibility assertions
 - `canvas-fullscreen.spec.ts` — Fullscreen toggle, zoom, content preservation across state changes
 - `canvas-undo-scope.spec.ts` — Keyboard event scoping, undo/redo isolation between canvas and editor
+- `untitled-tab-close.spec.ts` — Tab close through the real dialog, then an assertion on the file on disk after the auto-save window
 
 ## Prerequisites
 
@@ -60,6 +61,7 @@ Rules:
 - Always use `escapeJs()` for string interpolation into JS code
 - Always use `CSS.escape()` for attribute selector values
 - Return sentinel strings (`'NOT_FOUND'`) for error cases — don't throw inside `executeJs`
+- `executeJs` does not await promises. When the snippet needs `await` and you need its result (store state behind `await import('/src/stores/...')`), use `executeAsyncJs(client, body)` from `helpers.ts`
 - Wrap JS in an IIFE `(function() { ... })()` to avoid polluting the global scope
 
 ### 3. Write the spec file
@@ -105,7 +107,10 @@ Rules:
 - **If cleanup isn't enough**, restore the file from seed in `afterAll`:
   ```typescript
   const seedFile = path.join(import.meta.dirname, "../../seed", canvasPath);
-  const wsRoot = await client.executeJs(`...get workspace root...`);
+  const wsRoot = await executeAsyncJs(client, `
+    const { useWorkspaceStore } = await import('/src/stores/workspaceStore.ts');
+    return useWorkspaceStore.getState().info?.root || '';
+  `);
   fs.copyFileSync(seedFile, path.join(wsRoot, canvasPath));
   ```
 - **Store-based navigation** (e.g., `openNote(path)` via store import) **expands parent folders as a side effect**. This can break file-tree tests that assert folders are collapsed. Prefer `clickFile()` helper when the tree is visible, or collapse folders in your cleanup.
@@ -151,14 +156,15 @@ The app window will appear on screen during the test. Watch it to visually confi
 For complex setup (opening workspaces, switching segments, etc.), import from the Vite module graph:
 
 ```typescript
-await client.executeJs(`
-  (async () => {
-    const { useWorkspaceStore } = await import('/src/stores/workspaceStore.ts');
-    const info = useWorkspaceStore.getState().info;
-    return JSON.stringify(info);
-  })()
+import { executeAsyncJs } from "./helpers.js";
+
+const info = await executeAsyncJs(client, `
+  const { useWorkspaceStore } = await import('/src/stores/workspaceStore.ts');
+  return useWorkspaceStore.getState().info;
 `);
 ```
+
+`executeAsyncJs` takes the body of an async function and returns what it resolves to. Do not read the result of an `(async () => { ... })()` snippet through `client.executeJs`: it does not await promises, so the value never arrives. A fire-and-forget async snippet through `executeJs` is fine when you do not need its result.
 
 This gives you access to the actual React app state. Use it for setup/teardown, not for assertions — assert via the DOM instead.
 

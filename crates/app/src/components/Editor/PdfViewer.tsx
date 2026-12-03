@@ -452,8 +452,15 @@ export function PdfViewer({ path }: PdfViewerProps) {
     const fileName = path.split("/").pop() ?? path;
     const body = `${snap.text}\n\n> Source: [${fileName}](${path})`;
 
-    await useEditorStore.getState().openUntitledTab();
-    useEditorStore.getState().updateContent(body);
+    const untitledId = await useEditorStore.getState().openUntitledTab();
+    // Write only into the tab that was just opened. If the open was refused or
+    // the editor has moved on, the text would land in another file's buffer.
+    const editor = useEditorStore.getState();
+    if (untitledId === null || !editor.isUntitledTab || editor.untitledTabId !== untitledId) {
+      log.warn("pdf-viewer", "could not open an untitled tab for the selection", { path });
+      return;
+    }
+    editor.updateContent(body);
 
     log.info("pdf-viewer", "Copied selection to new note", {
       path,

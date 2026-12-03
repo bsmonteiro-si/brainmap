@@ -132,3 +132,53 @@ export async function waitForTreeLoaded(
 export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
+
+let asyncCallCounter = 0;
+
+/**
+ * Run an async function body in the WebView and return what it resolves to.
+ *
+ * `executeJs` does not await promises: an `(async () => { ... })()` snippet
+ * comes back as an empty object, not as its resolved value. This helper parks
+ * the outcome on `window` and polls for it. The body may use `await` and must
+ * `return` a JSON-serializable value.
+ */
+export async function executeAsyncJs(
+  client: E2EClient,
+  body: string,
+  timeoutMs = 10_000,
+): Promise<any> {
+  const slot = `__e2eAsync${process.pid}_${++asyncCallCounter}`;
+  await client.executeJs(`
+    (function() {
+      window['${slot}'] = { done: false };
+      (async function() { ${body} })().then(
+        function(value) { window['${slot}'] = { done: true, value: value === undefined ? null : value }; },
+        function(err) { window['${slot}'] = { done: true, error: String(err) }; }
+      );
+      return 'STARTED';
+    })()
+  `);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const raw = await client.executeJs(`
+      (function() {
+        var slot = window['${slot}'];
+        if (!slot || !slot.done) return 'PENDING';
+        delete window['${slot}'];
+        return JSON.stringify(slot);
+      })()
+    `);
+    if (typeof raw === "string" && raw !== "PENDING") {
+      const outcome = JSON.parse(raw);
+      if (outcome.error) throw new Error(`executeAsyncJs failed: ${outcome.error}`);
+      return outcome.value;
+    }
+    if (raw && typeof raw === "object" && raw.done) {
+      if (raw.error) throw new Error(`executeAsyncJs failed: ${raw.error}`);
+      return raw.value;
+    }
+    await sleep(50);
+  }
+  throw new Error("executeAsyncJs timed out");
+}

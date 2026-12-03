@@ -92,7 +92,7 @@ If users should be able to create new files of this type:
   - Determine target folder via `folderPrefixFor()`
   - Auto-generate unique filename (check `workspaceFiles` for collisions)
   - Create file with valid initial content via `api.writePlainFile()`
-  - Call `clearForCustomTab()` **before** `openTab()` (ordering matters for snapshot/auto-save)
+  - Call `clearForCustomTab()` and `openTab()` (either order works; see pitfall 1)
 - [ ] Add menu items in root, folder, and optionally file context menus
 
 ### 6. Create the editor component
@@ -269,7 +269,7 @@ If the library supports theming independently from the app:
 
 ## Common pitfalls
 
-1. **Tab ordering**: Call `clearForCustomTab()` **before** `openTab()` when creating new files (e.g., "New Drawing Here"). If you call `openTab` first, `clearForCustomTab`'s `snapshotToActiveTab()` snapshots the new (empty) tab instead of the old one.
+1. **Editor state belongs to the buffer's tab, not the active tab**: `clearForCustomTab()` snapshots the editor into the tab that owns the buffer (`editorTabId()` in `editorStore.ts`), so it is safe to call before or after `openTab()` / `activateTab()`. Never write editor state to `tabStore.activeTabId` from a custom editor. The active tab changes before the editor is swapped, and a buffer written to the wrong tab is later saved to the wrong file. See `docs/06-architecture.md` § Dirty State Model.
 
 2. **JSON round-trip type loss**: `JSON.stringify` converts `Map` → `{}`, `Set` → `{}`, `Date` → string, etc. When loading a file and passing data to a library, re-initialize any special types the library expects.
 

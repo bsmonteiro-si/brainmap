@@ -17,3 +17,8 @@ Observed 2026-11-27 while building the installed app.
 ## Suggested approach
 
 Start with `CanvasEditor.tsx`: 171 errors in one file usually share one cause (a library type change in `@xyflow/react`, or one mistyped store selector). Fix that cause, then work through the remaining files, then confirm `check.sh` passes end to end.
+
+## Also failing: `cargo fmt --check` (observed 2026-12-03)
+
+`check.sh` stops even earlier, at the Rust format stage. `cargo fmt --all -- --check` reports 148 diffs at HEAD across `crates/cli` and `crates/mcp` (27 of them in `crates/cli/tests/cli_integration.rs`). The clippy, test, `tsc`, and vitest stages after it never run. Running `cargo fmt --all` once and committing the result clears this stage.
+

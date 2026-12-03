@@ -127,6 +127,10 @@ The plugin wraps all results as `{result: "stringified-value", type: "boolean"|"
 
 If writing raw socket calls, remember that `false` comes back as `{result: "false", type: "boolean"}`, not as the boolean `false`.
 
+### `execute_js` does not await promises
+
+An `(async () => { ... })()` snippet returns before its promise settles, so `executeJs` yields an empty value, not what the function resolves to. Fire-and-forget calls (open a workspace, call a store action) still work. To read a value produced after an `await` (for example anything behind `await import('/src/stores/...')`), use `executeAsyncJs(client, body)` from `helpers.ts`, which parks the outcome on `window` and polls for it.
+
 ### Collapsed folders hide children via CSS, not DOM removal
 
 The file tree uses `grid-template-rows: 0fr` + `overflow: hidden` for collapse animation. Children of collapsed folders are **in the DOM** but have zero height. Naive `querySelector` will find them.

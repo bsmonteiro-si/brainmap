@@ -79,6 +79,10 @@ function postMoveCleanup(oldPath: string, newPath: string, isFolder: boolean) {
     if (editor.activeNote?.path.startsWith(oldPrefix)) {
       const newActive = newPrefix + editor.activeNote.path.slice(oldPrefix.length);
       editor.openNote(newActive);
+    } else if (editor.activePlainFile?.path.startsWith(oldPrefix)) {
+      // The buffer must follow its renamed tab, or its edits go to a tab id
+      // and a file path that no longer exist.
+      editor.openPlainFile(newPrefix + editor.activePlainFile.path.slice(oldPrefix.length));
     }
     if (ui.graphFocusPath?.startsWith(oldPrefix) || ui.graphFocusPath === oldPath) {
       ui.clearGraphFocus();

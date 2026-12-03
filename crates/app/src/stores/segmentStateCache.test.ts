@@ -54,6 +54,7 @@ function setupWorkspaceState() {
     _rawDirty: false,
     conflictState: "none",
     isUntitledTab: false,
+    untitledTabId: null,
     fmUndoStack: [null],
     fmRedoStack: [],
     scrollTop: 42,
@@ -147,6 +148,18 @@ describe("restoreSnapshot", () => {
     expect(useTabStore.getState().tabs).toHaveLength(1);
     expect(useNavigationStore.getState().history).toEqual(["A.md"]);
     expect(useUIStore.getState().hiddenEdgeTypes.has("contains")).toBe(true);
+  });
+
+  it("round-trips the untitled buffer's tab id so its edits keep reaching its own tab", () => {
+    setupWorkspaceState();
+    useEditorStore.setState({ activeNote: null, isUntitledTab: true, untitledTabId: "__untitled__/3" });
+    const snapshot = captureSnapshot();
+
+    useEditorStore.getState().clear();
+    restoreSnapshot(snapshot);
+
+    expect(useEditorStore.getState().isUntitledTab).toBe(true);
+    expect(useEditorStore.getState().untitledTabId).toBe("__untitled__/3");
   });
 
   it("forces transient flags to safe values", () => {

@@ -35,7 +35,7 @@ function navigateToActiveTab() {
  */
 async function saveActiveIfDirty() {
   const editor = useEditorStore.getState();
-  if (editor.isDirty && editor.currentPath) {
+  if (editor.isDirty && !editor.isUntitledTab) {
     await editor.saveNote();
   }
 }

@@ -14,7 +14,7 @@ import type { TabState } from "./tabStore";
 import type { UndoableAction } from "./undoStore";
 import type { LeftTab } from "./uiStore";
 import { useWorkspaceStore } from "./workspaceStore";
-import { useEditorStore } from "./editorStore";
+import { useEditorStore, invalidatePendingEditorLoads } from "./editorStore";
 import { useGraphStore } from "./graphStore";
 import { useTabStore } from "./tabStore";
 import { useUndoStore } from "./undoStore";
@@ -50,6 +50,7 @@ export interface SegmentSnapshot {
   _rawDirty: boolean;
   conflictState: "none" | "external-change";
   isUntitledTab: boolean;
+  untitledTabId: string | null;
   fmUndoStack: FmSnapshot[];
   fmRedoStack: FmSnapshot[];
   scrollTop: number;
@@ -136,6 +137,7 @@ export function captureSnapshot(): SegmentSnapshot {
     _rawDirty: editor._rawDirty,
     conflictState: editor.conflictState,
     isUntitledTab: editor.isUntitledTab,
+    untitledTabId: editor.untitledTabId,
     fmUndoStack: [...editor.fmUndoStack],
     fmRedoStack: [...editor.fmRedoStack],
     scrollTop: editor.scrollTop,
@@ -188,7 +190,9 @@ export function restoreSnapshot(snapshot: SegmentSnapshot): void {
     isLoading: false,
   });
 
-  // editorStore — transient flags forced to safe values
+  // editorStore — transient flags forced to safe values. A note load still in
+  // flight belongs to the segment being left and must not land in this one.
+  invalidatePendingEditorLoads();
   useEditorStore.setState({
     activeNote: snapshot.activeNote,
     activePlainFile: snapshot.activePlainFile,
@@ -200,6 +204,7 @@ export function restoreSnapshot(snapshot: SegmentSnapshot): void {
     _rawDirty: snapshot._rawDirty,
     conflictState: snapshot.conflictState,
     isUntitledTab: snapshot.isUntitledTab,
+    untitledTabId: snapshot.untitledTabId,
     fmUndoStack: [...snapshot.fmUndoStack],
     fmRedoStack: [...snapshot.fmRedoStack],
     scrollTop: snapshot.scrollTop,

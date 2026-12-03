@@ -1362,11 +1362,15 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
         // Update tabs
         useTabStore.getState().renamePathPrefix(oldPath, newPath);
 
-        // Update editor if active note was inside the folder
-        const activeNote = useEditorStore.getState().activeNote;
+        // Update editor if the active note or plain file was inside the folder.
+        // The buffer must follow its renamed tab, or its edits go to a tab id
+        // and a file path that no longer exist.
+        const { activeNote, activePlainFile } = useEditorStore.getState();
         if (activeNote && activeNote.path.startsWith(prefix)) {
           const newActivePath = newPath + "/" + activeNote.path.slice(prefix.length);
           useEditorStore.getState().openNote(newActivePath);
+        } else if (activePlainFile && activePlainFile.path.startsWith(prefix)) {
+          useEditorStore.getState().openPlainFile(newPath + "/" + activePlainFile.path.slice(prefix.length));
         }
 
         // Update UI state
