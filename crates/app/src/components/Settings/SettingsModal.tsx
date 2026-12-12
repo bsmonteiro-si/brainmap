@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from "react";
-import { useUIStore, FONT_PRESETS, BUILTIN_TAB_SIZES, THEME_OPTIONS, THEME_BASE, SOURCE_STYLE_OPTIONS, EXAMPLE_STYLE_OPTIONS, MATH_STYLE_OPTIONS, ATTENTION_STYLE_OPTIONS, BULLET_STYLE_OPTIONS, BOLD_WEIGHT_OPTIONS, ARROW_COLOR_OPTIONS, ARROW_TYPE_LABELS, ALL_ARROW_TYPES, HEADER_LAYOUT_OPTIONS } from "../../stores/uiStore";
+import { useUIStore, FONT_PRESETS, FONT_GROUP_LABELS, type FontGroup, BUILTIN_TAB_SIZES, THEME_OPTIONS, THEME_BASE, SOURCE_STYLE_OPTIONS, EXAMPLE_STYLE_OPTIONS, MATH_STYLE_OPTIONS, ATTENTION_STYLE_OPTIONS, BULLET_STYLE_OPTIONS, BOLD_WEIGHT_OPTIONS, ARROW_COLOR_OPTIONS, ARROW_TYPE_LABELS, ALL_ARROW_TYPES, HEADER_LAYOUT_OPTIONS } from "../../stores/uiStore";
 import type { LeftTab, ComponentTheme, ThemeName, SourceStyle, ExampleStyle, MathStyle, AttentionStyle, BulletStyle, ArrowColorStyle, ArrowType, HeaderLayout } from "../../stores/uiStore";
 import { DARK_CODE_THEMES, LIGHT_CODE_THEMES, resolveCodeTheme } from "../Editor/cmCodeHighlight";
 
@@ -14,34 +14,25 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
+const FONT_GROUPS = Object.keys(FONT_GROUP_LABELS) as FontGroup[];
+
 function FontFamilySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const presetValue =
-    FONT_PRESETS.find((p) => p.value !== "custom" && p.value === value)?.value ?? "custom";
-  const isCustom = presetValue === "custom";
+  const preset = FONT_PRESETS.find((p) => p.value === value);
+  const isCustom = preset === undefined;
 
   return (
     <div className="settings-control">
       <select
-        value={presetValue}
+        value={preset?.value ?? "custom"}
         onChange={(e) => onChange(e.target.value === "custom" ? "" : e.target.value)}
       >
-        <optgroup label="Sans-serif">
-          {FONT_PRESETS.filter((_, i) => i <= 4).map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
-          ))}
-        </optgroup>
-        <optgroup label="Serif">
-          {FONT_PRESETS.filter((p) => ["Georgia", "Lora", "Merriweather"].includes(p.label)).map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
-          ))}
-        </optgroup>
-        <optgroup label="Monospace">
-          {FONT_PRESETS.filter((p) =>
-            ["System Mono", "JetBrains Mono", "Fira Code", "Cascadia Code", "Source Code Pro", "IBM Plex Mono"].includes(p.label)
-          ).map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
-          ))}
-        </optgroup>
+        {FONT_GROUPS.map((group) => (
+          <optgroup key={group} label={FONT_GROUP_LABELS[group]}>
+            {FONT_PRESETS.filter((p) => p.group === group).map((p) => (
+              <option key={p.value} value={p.value}>{p.label}</option>
+            ))}
+          </optgroup>
+        ))}
         <option value="custom">Custom</option>
       </select>
       {isCustom && (
@@ -417,13 +408,7 @@ export function SettingsModal() {
         </div>
         <div className="settings-row">
           <span className="settings-label">Header font</span>
-          <div className="settings-control">
-            <select value={headerFontFamily} onChange={(e) => setHeaderFontFamily(e.target.value)}>
-              {FONT_PRESETS.map((f) => (
-                <option key={f.value} value={f.value}>{f.label}</option>
-              ))}
-            </select>
-          </div>
+          <FontFamilySelect value={headerFontFamily} onChange={setHeaderFontFamily} />
         </div>
         <div className="settings-row">
           <span className="settings-label">Header font size</span>

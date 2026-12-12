@@ -345,6 +345,12 @@ The graph's zoom level and pan position are saved per session in `.brainmap/ui-s
 - System theme auto-detection.
 - Graph colors are independent of UI theme (configured per-workspace).
 
+## Fonts
+
+Settings offer font presets for the interface, editor, tab header, and canvas (`FONT_PRESETS` in `crates/app/src/stores/uiStore.ts`, grouped as sans-serif, serif, and monospace, plus a Custom field). The WebView renders only fonts that are installed on the machine or declared with `@font-face`, and an unknown family falls back silently. So every preset either names a macOS system family (System Default, Helvetica Neue, Georgia, System Mono, Monaco, Menlo, Courier New, Andale Mono) or is bundled from an `@fontsource` package imported in `crates/app/src/fonts.ts`, and carries that package in its `pkg` field. Variable packages register the family as `'<Name> Variable'`, which must come first in the preset value.
+
+To add a preset, install the package, import its CSS (and its `wght-italic.css` when published) in `fonts.ts`, and add the entry with `pkg`. If an existing preset's value changes, add the old value to `LEGACY_FONT_VALUES` so persisted settings keep pointing at a preset. `src/stores/fontPresets.test.ts` fails when a bundled preset's first family does not match the name its package declares, when the package is not imported, or when a preset without `pkg` is not a known system family. Update this section when presets, bundling, or migration change.
+
 ## Accessibility
 
 - **Keyboard graph navigation**: The Neighbors panel serves as the accessible entry point for keyboard-only users to navigate the graph. Selecting a neighbor in the list is equivalent to clicking a node in the graph.

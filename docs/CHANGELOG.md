@@ -2,6 +2,14 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Fix: Font Presets Fell Back Silently; Monaco and IntelliJ Fonts Added
+
+- **Bug**: nine presets (Inter, Roboto, Lora, Merriweather, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono) were neither bundled nor installed, so choosing them changed nothing. "SF Pro" named families WebKit does not resolve. Font sizes were unaffected.
+- **Fix**: fonts are bundled offline from `@fontsource` packages in `crates/app/src/fonts.ts` (variable builds where available, with italics). SF Pro was removed because with a working value it duplicates System Default.
+- **New presets**: Monaco, Menlo, Courier New, Andale Mono, Inconsolata, Roboto Mono, DejaVu Sans Mono, Ubuntu Mono, Open Sans, Source Sans 3, IBM Plex Sans.
+- **Settings**: `FontFamilySelect` builds its groups from each preset's `group`; the tab header font now uses it, so choosing Custom no longer stores the literal `custom`. Stored values of changed presets are migrated on load through `migrateFontValue`.
+- **Tests**: `src/stores/fontPresets.test.ts` checks every bundled preset against the family name its package declares and the import in `fonts.ts`, and covers the migration from persisted prefs.
+
 ## Fix: Closing an Untitled Tab Overwrote the Neighboring Note
 
 - **Data loss bug**: closing a dirty untitled tab with "Don't Save" replaced the body of the tab that became active (note or plain file) with the untitled text, and auto-save wrote it to disk 1.5 seconds later. The frontmatter survived because the save went through `update_note` with only `body` set. Saving the untitled tab as a new note left the same text stashed in the neighboring tab, to be written the next time that tab was opened.

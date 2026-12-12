@@ -107,27 +107,66 @@ export const THEME_OPTIONS: { value: ThemeName; label: string }[] = [
   { value: "one-dark", label: "One Dark" },
 ];
 
-export const FONT_PRESETS = [
+export type FontGroup = "sans" | "serif" | "mono";
+
+export interface FontPreset {
+  label: string;
+  value: string;
+  group: FontGroup;
+  /** npm package that bundles the first family in `value` (imported in src/fonts.ts). Absent for system fonts. */
+  pkg?: string;
+}
+
+// Every non-system family must be bundled in src/fonts.ts, or the WebView silently falls back.
+export const FONT_PRESETS: readonly FontPreset[] = [
   // Sans-serif
-  { label: "System Default", value: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  { label: "Inter",          value: "'Inter', system-ui, sans-serif" },
-  { label: "Helvetica Neue", value: "'Helvetica Neue', Helvetica, Arial, sans-serif" },
-  { label: "SF Pro",         value: "'SF Pro Display', 'SF Pro', system-ui, sans-serif" },
-  { label: "Roboto",         value: "'Roboto', system-ui, sans-serif" },
+  { group: "sans",  label: "System Default",  value: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  { group: "sans",  label: "Inter",           value: "'Inter Variable', 'Inter', system-ui, sans-serif", pkg: "@fontsource-variable/inter" },
+  { group: "sans",  label: "Helvetica Neue",  value: "'Helvetica Neue', Helvetica, Arial, sans-serif" },
+  { group: "sans",  label: "Roboto",          value: "'Roboto Variable', 'Roboto', system-ui, sans-serif", pkg: "@fontsource-variable/roboto" },
+  { group: "sans",  label: "Open Sans",       value: "'Open Sans Variable', 'Open Sans', system-ui, sans-serif", pkg: "@fontsource-variable/open-sans" },
+  { group: "sans",  label: "Source Sans 3",   value: "'Source Sans 3 Variable', 'Source Sans 3', system-ui, sans-serif", pkg: "@fontsource-variable/source-sans-3" },
+  { group: "sans",  label: "IBM Plex Sans",   value: "'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, sans-serif", pkg: "@fontsource-variable/ibm-plex-sans" },
   // Serif
-  { label: "Georgia",        value: "Georgia, 'Times New Roman', serif" },
-  { label: "Lora",           value: "'Lora', Georgia, serif" },
-  { label: "Merriweather",   value: "'Merriweather', Georgia, serif" },
+  { group: "serif", label: "Georgia",         value: "Georgia, 'Times New Roman', serif" },
+  { group: "serif", label: "Lora",            value: "'Lora Variable', 'Lora', Georgia, serif", pkg: "@fontsource-variable/lora" },
+  { group: "serif", label: "Merriweather",    value: "'Merriweather Variable', 'Merriweather', Georgia, serif", pkg: "@fontsource-variable/merriweather" },
   // Monospace
-  { label: "System Mono",    value: "ui-monospace, 'Menlo', 'Monaco', 'Consolas', monospace" },
-  { label: "JetBrains Mono", value: "'JetBrains Mono', monospace" },
-  { label: "Fira Code",      value: "'Fira Code', monospace" },
-  { label: "Cascadia Code",  value: "'Cascadia Code', monospace" },
-  { label: "Source Code Pro", value: "'Source Code Pro', monospace" },
-  { label: "IBM Plex Mono",  value: "'IBM Plex Mono', monospace" },
-  // Custom
-  { label: "Custom",         value: "custom" },
-] as const;
+  { group: "mono",  label: "System Mono",     value: "ui-monospace, 'Menlo', 'Monaco', 'Consolas', monospace" },
+  { group: "mono",  label: "Monaco",          value: "Monaco, monospace" },
+  { group: "mono",  label: "Menlo",           value: "Menlo, monospace" },
+  { group: "mono",  label: "Courier New",     value: "'Courier New', Courier, monospace" },
+  { group: "mono",  label: "Andale Mono",     value: "'Andale Mono', monospace" },
+  { group: "mono",  label: "JetBrains Mono",  value: "'JetBrains Mono Variable', 'JetBrains Mono', monospace", pkg: "@fontsource-variable/jetbrains-mono" },
+  { group: "mono",  label: "Fira Code",       value: "'Fira Code Variable', 'Fira Code', monospace", pkg: "@fontsource-variable/fira-code" },
+  { group: "mono",  label: "Source Code Pro", value: "'Source Code Pro Variable', 'Source Code Pro', monospace", pkg: "@fontsource-variable/source-code-pro" },
+  { group: "mono",  label: "Cascadia Code",   value: "'Cascadia Code Variable', 'Cascadia Code', monospace", pkg: "@fontsource-variable/cascadia-code" },
+  { group: "mono",  label: "IBM Plex Mono",   value: "'IBM Plex Mono', monospace", pkg: "@fontsource/ibm-plex-mono" },
+  { group: "mono",  label: "Inconsolata",     value: "'Inconsolata Variable', 'Inconsolata', monospace", pkg: "@fontsource-variable/inconsolata" },
+  { group: "mono",  label: "Roboto Mono",     value: "'Roboto Mono Variable', 'Roboto Mono', monospace", pkg: "@fontsource-variable/roboto-mono" },
+  { group: "mono",  label: "DejaVu Sans Mono", value: "'DejaVu Mono', 'DejaVu Sans Mono', monospace", pkg: "@fontsource/dejavu-mono" },
+  { group: "mono",  label: "Ubuntu Mono",     value: "'Ubuntu Mono', monospace", pkg: "@fontsource/ubuntu-mono" },
+];
+
+export const FONT_GROUP_LABELS: Record<FontGroup, string> = { sans: "Sans-serif", serif: "Serif", mono: "Monospace" };
+
+/** Preset values from before fonts were bundled, mapped to their current value. */
+const LEGACY_FONT_VALUES: Record<string, string> = {
+  "'Inter', system-ui, sans-serif": "'Inter Variable', 'Inter', system-ui, sans-serif",
+  "'SF Pro Display', 'SF Pro', system-ui, sans-serif": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  "'Roboto', system-ui, sans-serif": "'Roboto Variable', 'Roboto', system-ui, sans-serif",
+  "'Lora', Georgia, serif": "'Lora Variable', 'Lora', Georgia, serif",
+  "'Merriweather', Georgia, serif": "'Merriweather Variable', 'Merriweather', Georgia, serif",
+  "'JetBrains Mono', monospace": "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
+  "'Fira Code', monospace": "'Fira Code Variable', 'Fira Code', monospace",
+  "'Cascadia Code', monospace": "'Cascadia Code Variable', 'Cascadia Code', monospace",
+  "'Source Code Pro', monospace": "'Source Code Pro Variable', 'Source Code Pro', monospace",
+};
+
+/** Maps a persisted font-family value from an older preset list to its current preset value. */
+export function migrateFontValue<T extends string | undefined>(v: T): T {
+  return (v !== undefined && LEGACY_FONT_VALUES[v] !== undefined ? LEGACY_FONT_VALUES[v] : v) as T;
+}
 
 export const UI_FONT_PRESETS = FONT_PRESETS;
 export const EDITOR_FONT_PRESETS = FONT_PRESETS;
@@ -653,7 +692,8 @@ const storedPrefs = loadStoredPrefs();
 
 export const useUIStore = create<UIState>((set, get) => ({
   headerLayout: (storedPrefs.headerLayout as HeaderLayout) ?? "elevated",
-  headerFontFamily: storedPrefs.headerFontFamily ?? DEFAULT_UI_FONT,
+  // The old header <select> could persist the literal "custom" as a family.
+  headerFontFamily: (storedPrefs.headerFontFamily === "custom" ? undefined : migrateFontValue(storedPrefs.headerFontFamily)) ?? DEFAULT_UI_FONT,
   headerFontSize: storedPrefs.headerFontSize ?? 13,
   theme: storedPrefs.theme ?? "system",
   effectiveTheme: resolveTheme(storedPrefs.theme ?? "system"),
@@ -682,14 +722,14 @@ export const useUIStore = create<UIState>((set, get) => ({
   canvasStickyCurl: typeof storedPrefs.canvasStickyCurl === "number" ? storedPrefs.canvasStickyCurl : storedPrefs.canvasStickyCurl === false ? 0 : 8,
   canvasStickyStripe: typeof storedPrefs.canvasStickyStripe === "number" ? storedPrefs.canvasStickyStripe : storedPrefs.canvasStickyStripe === false ? 0 : 6,
   canvasRoundedRadius: storedPrefs.canvasRoundedRadius ?? 24,
-  canvasGroupFontFamily: storedPrefs.canvasGroupFontFamily ?? "sans-serif",
+  canvasGroupFontFamily: migrateFontValue(storedPrefs.canvasGroupFontFamily) ?? "sans-serif",
   canvasGroupFontSize: storedPrefs.canvasGroupFontSize ?? 13,
   canvasGroupBorderOpacity: storedPrefs.canvasGroupBorderOpacity ?? 50,
   canvasGroupBorderStyle: storedPrefs.canvasGroupBorderStyle ?? "dashed",
   canvasGroupFillOpacity: storedPrefs.canvasGroupFillOpacity ?? 15,
   canvasSelectionColor: storedPrefs.canvasSelectionColor ?? "#4a9eff",
   canvasSelectionWidth: storedPrefs.canvasSelectionWidth ?? 4,
-  canvasPanelFontFamily: storedPrefs.canvasPanelFontFamily ?? DEFAULT_UI_FONT,
+  canvasPanelFontFamily: migrateFontValue(storedPrefs.canvasPanelFontFamily) ?? DEFAULT_UI_FONT,
   canvasPanelFontSize: storedPrefs.canvasPanelFontSize ?? 12,
   canvasShowMinimap: storedPrefs.canvasShowMinimap ?? true,
   canvasSnapToGrid: storedPrefs.canvasSnapToGrid ?? false,
@@ -747,9 +787,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   showEdgeParticles: false,
   graphFocusPath: null,
   graphFocusKind: null,
-  uiFontFamily: storedPrefs.uiFontFamily ?? DEFAULT_UI_FONT,
+  uiFontFamily: migrateFontValue(storedPrefs.uiFontFamily) ?? DEFAULT_UI_FONT,
   uiFontSize: storedPrefs.uiFontSize ?? DEFAULT_UI_SIZE,
-  editorFontFamily: storedPrefs.editorFontFamily ?? DEFAULT_EDITOR_FONT,
+  editorFontFamily: migrateFontValue(storedPrefs.editorFontFamily) ?? DEFAULT_EDITOR_FONT,
   editorFontSize: storedPrefs.editorFontSize ?? DEFAULT_EDITOR_SIZE,
   uiZoom: storedPrefs.uiZoom ?? DEFAULT_ZOOM,
   showLineNumbers: storedPrefs.editorLineNumbers ?? false,
