@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::path::Path;
-use tracing::{debug, error};
+use std::path::{Path, PathBuf};
+use tracing::{debug, error, warn};
 
 use crate::error::{BrainMapError, Result};
 use crate::model::{Edge, EdgeKind, Note, RelativePath};
@@ -37,6 +37,48 @@ impl Index {
         let index = Self { conn };
         index.create_schema()?;
         debug!(path = %db_path.display(), "search index opened");
+        Ok(index)
+    }
+
+    /// Opens the on-disk index and rebuilds it from `notes` and `edges`.
+    ///
+    /// The index holds nothing that is not derived from the note files, so it
+    /// must never be the reason a workspace cannot open: a corrupt file is
+    /// deleted and recreated, and any other failure falls back to an in-memory
+    /// index for the session.
+    pub fn open_rebuilt(db_path: &Path, notes: &[(&Note, i64)], edges: &[Edge]) -> Result<Self> {
+        let mut failure = match Self::open_and_rebuild(db_path, notes, edges) {
+            Ok(index) => return Ok(index),
+            Err(e) => e,
+        };
+
+        if is_corruption(&failure) {
+            warn!(path = %db_path.display(), error = %failure, "search index is corrupt, recreating it");
+            let recreated = remove_index_files(db_path)
+                .and_then(|()| Self::open_and_rebuild(db_path, notes, edges));
+            match recreated {
+                Ok(index) => return Ok(index),
+                Err(e) => failure = e,
+            }
+        }
+
+        warn!(
+            path = %db_path.display(),
+            error = %failure,
+            "search index unusable on disk, using an in-memory index for this session"
+        );
+        let index = Self::open_in_memory()?;
+        index.rebuild(notes, edges).map_err(|e| {
+            BrainMapError::IndexCorrupt(format!(
+                "in-memory rebuild failed: {e} (on-disk index error: {failure})"
+            ))
+        })?;
+        Ok(index)
+    }
+
+    fn open_and_rebuild(db_path: &Path, notes: &[(&Note, i64)], edges: &[Edge]) -> Result<Self> {
+        let index = Self::open(db_path)?;
+        index.rebuild(notes, edges)?;
         Ok(index)
     }
 
@@ -322,11 +364,38 @@ fn strip_markdown(content: &str) -> String {
     result
 }
 
+fn is_corruption(err: &BrainMapError) -> bool {
+    matches!(
+        err,
+        BrainMapError::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+            if matches!(
+                e.code,
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+            )
+    )
+}
+
+/// Removes the database and its WAL sidecars. The sidecars go first: a fresh
+/// database created next to a stale `-wal` would replay it.
+fn remove_index_files(db_path: &Path) -> Result<()> {
+    for suffix in ["-wal", "-shm", ""] {
+        let mut name = db_path.as_os_str().to_os_string();
+        name.push(suffix);
+        match std::fs::remove_file(PathBuf::from(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::*;
     use chrono::NaiveDate;
+    use tempfile::TempDir;
 
     fn make_test_note(path: &str, title: &str, body: &str) -> Note {
         Note {
@@ -403,5 +472,139 @@ mod tests {
         assert!(idx
             .is_stale(&RelativePath::new("missing.md"), 1000)
             .unwrap());
+    }
+
+    fn search_titles(index: &Index, query: &str) -> Vec<String> {
+        index
+            .search(query, &SearchFilters::default())
+            .unwrap()
+            .into_iter()
+            .map(|r| r.title)
+            .collect()
+    }
+
+    fn sidecar(db_path: &Path, suffix: &str) -> PathBuf {
+        let mut name = db_path.as_os_str().to_os_string();
+        name.push(suffix);
+        PathBuf::from(name)
+    }
+
+    #[test]
+    fn open_rebuilt_replaces_a_file_that_is_not_a_database() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("index.db");
+        std::fs::write(&db_path, vec![0xAB_u8; 8192]).unwrap();
+        let note = make_test_note("a.md", "Alpha", "causal inference");
+        assert!(is_corruption(&Index::open(&db_path).err().unwrap()));
+
+        let index = Index::open_rebuilt(&db_path, &[(&note, 1)], &[]).unwrap();
+
+        assert_eq!(search_titles(&index, "causal"), vec!["Alpha"]);
+        drop(index);
+        let reopened = Index::open(&db_path).unwrap();
+        assert_eq!(search_titles(&reopened, "causal"), vec!["Alpha"]);
+    }
+
+    #[test]
+    fn open_rebuilt_replaces_a_database_with_corrupt_pages() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("index.db");
+        let old_notes: Vec<Note> = (0..200)
+            .map(|i| {
+                make_test_note(
+                    &format!("n{i}.md"),
+                    &format!("Old {i}"),
+                    &"lorem ipsum ".repeat(200),
+                )
+            })
+            .collect();
+        let old_refs: Vec<(&Note, i64)> = old_notes.iter().map(|n| (n, 1)).collect();
+        {
+            let index = Index::open(&db_path).unwrap();
+            index.rebuild(&old_refs, &[]).unwrap();
+            index
+                .conn
+                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .unwrap();
+        }
+        let mut bytes = std::fs::read(&db_path).unwrap();
+        assert!(
+            bytes.len() > 16384,
+            "database too small to corrupt past page 1"
+        );
+        for b in bytes.iter_mut().skip(4096) {
+            *b = 0xFF;
+        }
+        std::fs::write(&db_path, bytes).unwrap();
+        std::fs::write(sidecar(&db_path, "-wal"), b"stale wal").unwrap();
+        std::fs::write(sidecar(&db_path, "-shm"), b"stale shm").unwrap();
+        let note = make_test_note("a.md", "Alpha", "causal inference");
+        let plain_failure = Index::open_and_rebuild(&db_path, &[(&note, 1)], &[]).err();
+        assert!(
+            plain_failure.as_ref().is_some_and(is_corruption),
+            "fixture must fail as corruption, got {plain_failure:?}"
+        );
+
+        let index = Index::open_rebuilt(&db_path, &[(&note, 1)], &[]).unwrap();
+
+        assert_eq!(search_titles(&index, "causal"), vec!["Alpha"]);
+        assert!(search_titles(&index, "lorem").is_empty());
+        drop(index);
+        let reopened = Index::open(&db_path).unwrap();
+        assert_eq!(search_titles(&reopened, "causal"), vec!["Alpha"]);
+    }
+
+    #[test]
+    fn remove_index_files_removes_the_database_and_both_sidecars() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("index.db");
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::write(sidecar(&db_path, suffix), b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("config.yaml"), b"keep").unwrap();
+
+        remove_index_files(&db_path).unwrap();
+
+        for suffix in ["", "-wal", "-shm"] {
+            assert!(
+                !sidecar(&db_path, suffix).exists(),
+                "left behind: index.db{suffix}"
+            );
+        }
+        assert!(dir.path().join("config.yaml").exists());
+    }
+
+    #[test]
+    fn remove_index_files_accepts_missing_files() {
+        let dir = TempDir::new().unwrap();
+
+        remove_index_files(&dir.path().join("index.db")).unwrap();
+    }
+
+    #[test]
+    fn open_rebuilt_uses_memory_when_the_index_path_cannot_be_a_database() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("index.db");
+        std::fs::create_dir(&db_path).unwrap();
+        let note = make_test_note("a.md", "Alpha", "causal inference");
+
+        let index = Index::open_rebuilt(&db_path, &[(&note, 1)], &[]).unwrap();
+
+        assert_eq!(search_titles(&index, "causal"), vec!["Alpha"]);
+        assert!(db_path.is_dir());
+    }
+
+    #[test]
+    fn open_rebuilt_keeps_a_healthy_database_file() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("index.db");
+        let note = make_test_note("a.md", "Alpha", "causal inference");
+        drop(Index::open_rebuilt(&db_path, &[(&note, 1)], &[]).unwrap());
+        let other = make_test_note("b.md", "Beta", "graph theory");
+
+        let index = Index::open_rebuilt(&db_path, &[(&other, 1)], &[]).unwrap();
+
+        assert_eq!(search_titles(&index, "graph"), vec!["Beta"]);
+        assert!(search_titles(&index, "causal").is_empty());
     }
 }

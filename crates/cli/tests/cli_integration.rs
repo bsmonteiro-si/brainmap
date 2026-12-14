@@ -462,6 +462,33 @@ fn test_config_list() {
     assert!(result["data"]["note_types"].as_array().unwrap().len() >= 10);
 }
 
+#[test]
+fn test_config_ignore_dirs_reports_effective_list() {
+    let dir = TempDir::new().unwrap();
+    copy_seed(dir.path());
+    let config_path = dir.path().join(".brainmap/config.yaml");
+    let mut yaml = std::fs::read_to_string(&config_path).unwrap();
+    yaml.push_str("ignore_dirs:\n- target\nunignore_dirs:\n- venv\n");
+    std::fs::write(&config_path, yaml).unwrap();
+
+    let result = run_json(dir.path(), &["config", "ignore_dirs"]);
+
+    assert_eq!(result["success"], true);
+    assert_eq!(result["data"]["key"], "ignore_dirs");
+    let names: Vec<&str> = result["data"]["value"]
+        .as_array()
+        .expect("value should be an array")
+        .iter()
+        .map(|v| v.as_str().expect("entries should be strings"))
+        .collect();
+    assert!(names.contains(&"node_modules"));
+    assert!(names.contains(&"target"));
+    assert!(!names.contains(&"venv"));
+
+    let stored = run_json(dir.path(), &["config", "unignore_dirs"]);
+    assert_eq!(stored["data"]["value"], serde_json::json!(["venv"]));
+}
+
 // -- Federation --
 
 #[test]

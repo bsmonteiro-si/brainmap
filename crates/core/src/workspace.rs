@@ -7,7 +7,7 @@ use walkdir::WalkDir;
 
 use chrono::Local;
 
-use crate::config::{load_config, save_config, WorkspaceConfig};
+use crate::config::{load_config, save_config, DirIgnore, WorkspaceConfig};
 use crate::error::{BrainMapError, Result};
 use crate::graph::{compute_folder_hierarchy, Graph, Subgraph};
 use crate::index::Index;
@@ -108,7 +108,7 @@ impl Workspace {
         let brainmap_dir = root.join(BRAINMAP_DIR);
         let mut config = load_config(&brainmap_dir)?;
 
-        let md_files = scan_md_files(root);
+        let md_files = scan_md_files(root, &config.dir_ignore());
         let mut notes = HashMap::new();
         let mut parse_errors = Vec::new();
 
@@ -213,9 +213,6 @@ impl Workspace {
             graph.add_edge(edge.clone());
         }
 
-        let index_path = brainmap_dir.join("index.db");
-        let index = Index::open(&index_path)?;
-
         let note_refs: Vec<(&Note, i64)> = notes
             .values()
             .map(|n| {
@@ -233,7 +230,7 @@ impl Workspace {
             })
             .collect();
 
-        index.rebuild(&note_refs, &all_edges)?;
+        let index = Index::open_rebuilt(&brainmap_dir.join("index.db"), &note_refs, &all_edges)?;
 
         info!(
             root = %root.display(),
@@ -251,6 +248,33 @@ impl Workspace {
             index,
             notes,
         })
+    }
+
+    /// True when `rel_path` lies inside a directory the workspace ignores (or,
+    /// for a directory path, is itself one). Such paths are never scanned, so
+    /// anything created there would vanish on the next open.
+    ///
+    /// `rel_path` is relative to the workspace root. An absolute path under the
+    /// root is reduced to its relative part, so the root's own ancestors never
+    /// count.
+    pub fn is_ignored_path(&self, rel_path: &str, is_dir: bool) -> bool {
+        let ignore = self.config.dir_ignore();
+        let rel = Path::new(rel_path);
+        let rel = rel.strip_prefix(&self.root).unwrap_or(rel);
+        if is_dir {
+            ignore.has_ignored_component(rel)
+        } else {
+            ignore.has_ignored_ancestor(rel)
+        }
+    }
+
+    fn ensure_not_ignored(&self, rel_path: &str, is_dir: bool) -> Result<()> {
+        if self.is_ignored_path(rel_path, is_dir) {
+            return Err(BrainMapError::InvalidArgument(format!(
+                "path is inside an ignored directory: {rel_path}"
+            )));
+        }
+        Ok(())
     }
 
     pub fn validate(&self) -> Vec<ValidationIssue> {
@@ -329,6 +353,7 @@ impl Workspace {
         extra: HashMap<String, serde_yaml::Value>,
         body: String,
     ) -> Result<RelativePath> {
+        self.ensure_not_ignored(rel_path, false)?;
         let path = RelativePath::new(rel_path);
         if self.notes.contains_key(&path) {
             return Err(BrainMapError::DuplicatePath(rel_path.to_string()));
@@ -398,6 +423,9 @@ impl Workspace {
         rel_path: &str,
         note_type: Option<&str>,
     ) -> Result<GraphDiff> {
+        // Before touching the file: `add_file` below refuses ignored paths, and
+        // by then the frontmatter would already be written.
+        self.ensure_not_ignored(rel_path, false)?;
         let path = RelativePath::new(rel_path);
         if self.notes.contains_key(&path) {
             return Err(BrainMapError::DuplicatePath(rel_path.to_string()));
@@ -860,6 +888,7 @@ impl Workspace {
 
     /// Add a new file that appeared on disk to the graph + index.
     pub fn add_file(&mut self, rel_path: &str) -> Result<GraphDiff> {
+        self.ensure_not_ignored(rel_path, false)?;
         let path = RelativePath::new(rel_path);
         let file_path = self.root.join(rel_path);
 
@@ -972,6 +1001,7 @@ impl Workspace {
     }
 
     pub fn move_note(&mut self, old_path: &str, new_path: &str) -> Result<Vec<String>> {
+        self.ensure_not_ignored(new_path, false)?;
         let old_rp = RelativePath::new(old_path);
         let new_rp = RelativePath::new(new_path);
 
@@ -1153,6 +1183,7 @@ impl Workspace {
     /// Rewrites backlinks in notes outside the folder, and outgoing links in notes
     /// inside the folder. Returns a `MoveFolderResult` with all affected paths.
     pub fn move_folder(&mut self, old_folder: &str, new_folder: &str) -> Result<MoveFolderResult> {
+        self.ensure_not_ignored(new_folder, true)?;
         let old_dir = self.root.join(old_folder);
         let new_dir = self.root.join(new_folder);
 
@@ -1622,12 +1653,22 @@ fn find_workspace_root(start: &Path) -> Result<PathBuf> {
 /// Broken symlinks (target does not exist) are logged and skipped — they would
 /// otherwise produce phantom entries with no readable content. Other I/O errors
 /// from `canonicalize` (permission denied, etc.) are also logged and skipped.
-fn scan_md_files(root: &Path) -> Vec<PathBuf> {
+///
+/// Directories named in `ignore` are not descended into, whether real or
+/// symlinked. The root itself is never ignored.
+fn scan_md_files(root: &Path, ignore: &DirIgnore) -> Vec<PathBuf> {
     use std::collections::HashMap as StdHashMap;
 
     let mut canonical_to_entry: StdHashMap<PathBuf, PathBuf> = StdHashMap::new();
 
-    for entry_result in WalkDir::new(root).follow_links(true).into_iter() {
+    let walker = WalkDir::new(root)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|e| {
+            !(e.depth() > 0 && e.file_type().is_dir() && ignore.is_ignored_dir_name(e.file_name()))
+        });
+
+    for entry_result in walker {
         let entry = match entry_result {
             Ok(e) => e,
             Err(e) => {
@@ -1970,6 +2011,10 @@ Body.
 
     // ── Symlink handling ──────────────────────────────────────────────────
 
+    fn default_ignore() -> DirIgnore {
+        WorkspaceConfig::new("t").dir_ignore()
+    }
+
     /// Helper: a minimal valid note frontmatter as a string.
     fn sample_note(id: &str, title: &str) -> String {
         format!(
@@ -2031,7 +2076,7 @@ Body.
         // Relative symlink so it survives if the temp dir is moved (it isn't, but cheap).
         std::os::unix::fs::symlink("Concepts", dir.path().join("Linked-Concepts")).unwrap();
 
-        let entries = scan_md_files(dir.path());
+        let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().map_or(false, |e| e == "md"))
@@ -2051,7 +2096,7 @@ Body.
         // Symlink to a target that does not exist.
         std::os::unix::fs::symlink("does-not-exist.md", dir.path().join("dangling.md")).unwrap();
 
-        let entries = scan_md_files(dir.path());
+        let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().map_or(false, |e| e == "md"))
@@ -2080,7 +2125,7 @@ Body.
         std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
 
         // If cycle detection were broken, this would never terminate.
-        let entries = scan_md_files(dir.path());
+        let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().map_or(false, |e| e == "md"))
@@ -2114,7 +2159,7 @@ Body.
         // Absolute target — outside the workspace.
         std::os::unix::fs::symlink(&external, workspace.join("Linked")).unwrap();
 
-        let entries = scan_md_files(&workspace);
+        let entries = scan_md_files(&workspace, &default_ignore());
         // The single canonical hit should map to the external file via the workspace path.
         assert_eq!(entries.len(), 1);
         // Whatever path was returned must canonicalize back to the external file.
@@ -2123,5 +2168,238 @@ Body.
             canonical,
             std::fs::canonicalize(external.join("ext.md")).unwrap()
         );
+    }
+
+    // ── Ignored directories ───────────────────────────────────────────────
+
+    fn write_sample_note(root: &Path, rel: &str, id_suffix: u32) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let id = format!("550e8400-e29b-41d4-a716-4466554{id_suffix:05}");
+        std::fs::write(path, sample_note(&id, rel)).unwrap();
+    }
+
+    fn scanned_rel_paths(root: &Path, ignore: &DirIgnore) -> Vec<String> {
+        let mut rels: Vec<String> = scan_md_files(root, ignore)
+            .iter()
+            .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+            .collect();
+        rels.sort();
+        rels
+    }
+
+    fn append_config_list(root: &Path, key: &str, entries: &[&str]) {
+        let config_path = root.join(".brainmap/config.yaml");
+        let mut yaml = std::fs::read_to_string(&config_path).unwrap();
+        yaml.push_str(&format!("{key}:\n"));
+        for e in entries {
+            yaml.push_str(&format!("- '{e}'\n"));
+        }
+        std::fs::write(config_path, yaml).unwrap();
+    }
+
+    #[test]
+    fn scan_md_files_skips_ignored_directories_at_any_depth() {
+        let dir = TempDir::new().unwrap();
+        write_sample_note(dir.path(), "keep.md", 1);
+        write_sample_note(dir.path(), "node_modules/pkg/README.md", 2);
+        write_sample_note(dir.path(), "proj/sub/node_modules/x.md", 3);
+        write_sample_note(dir.path(), "proj/sub/kept.md", 4);
+
+        let rels = scanned_rel_paths(dir.path(), &default_ignore());
+
+        assert_eq!(rels, vec!["keep.md", "proj/sub/kept.md"]);
+    }
+
+    #[test]
+    fn scan_md_files_keeps_a_file_named_like_an_ignored_directory() {
+        let dir = TempDir::new().unwrap();
+        let ignore = DirIgnore::from_config(&["venv.md".to_string()], &[]);
+        write_sample_note(dir.path(), "venv.md", 1);
+
+        let rels = scanned_rel_paths(dir.path(), &ignore);
+
+        assert_eq!(rels, vec!["venv.md"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_md_files_skips_a_symlinked_directory_with_an_ignored_name() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        std::fs::create_dir(&workspace).unwrap();
+        write_sample_note(&external, "inside.md", 1);
+        std::os::unix::fs::symlink(&external, workspace.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("linked")).unwrap();
+
+        let rels = scanned_rel_paths(&workspace, &default_ignore());
+
+        assert_eq!(rels, vec!["linked/inside.md"]);
+    }
+
+    #[test]
+    fn scan_md_files_does_not_ignore_a_root_with_an_ignored_name() {
+        let outer = TempDir::new().unwrap();
+        let root = outer.path().join("node_modules");
+        write_sample_note(&root, "a.md", 1);
+
+        let rels = scanned_rel_paths(&root, &default_ignore());
+
+        assert_eq!(rels, vec!["a.md"]);
+    }
+
+    #[test]
+    fn open_leaves_notes_in_ignored_directories_out_of_the_graph() {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+        write_sample_note(dir.path(), "kept/a.md", 1);
+        write_sample_note(dir.path(), "node_modules/pkg/b.md", 2);
+        write_sample_note(dir.path(), "build-out/c.md", 3);
+        append_config_list(dir.path(), "ignore_dirs", &["build-out"]);
+
+        let ws = Workspace::open(dir.path()).unwrap();
+
+        let mut paths: Vec<&str> = ws.notes.keys().map(|p| p.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, vec!["kept/a.md"]);
+        assert!(ws
+            .graph
+            .get_node(&RelativePath::new("node_modules"))
+            .is_none());
+        assert!(ws.graph.get_node(&RelativePath::new("kept")).is_some());
+    }
+
+    #[test]
+    fn open_honors_unignore_dirs() {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+        write_sample_note(dir.path(), "node_modules/pkg/b.md", 2);
+        append_config_list(dir.path(), "unignore_dirs", &["node_modules"]);
+
+        let ws = Workspace::open(dir.path()).unwrap();
+
+        assert!(ws
+            .notes
+            .contains_key(&RelativePath::new("node_modules/pkg/b.md")));
+    }
+
+    fn create_plain_note(ws: &mut Workspace, rel: &str) -> Result<RelativePath> {
+        ws.create_note(
+            rel,
+            "T",
+            "concept",
+            vec![],
+            None,
+            None,
+            None,
+            HashMap::new(),
+            String::new(),
+        )
+    }
+
+    #[test]
+    fn create_note_inside_an_ignored_directory_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+
+        let err = create_plain_note(&mut ws, "node_modules/x.md").unwrap_err();
+
+        assert_eq!(err.error_code(), "INVALID_ARGUMENT");
+        assert!(!dir.path().join("node_modules").exists());
+        assert!(ws.notes.is_empty());
+    }
+
+    #[test]
+    fn create_note_named_like_an_ignored_directory_is_allowed() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+
+        create_plain_note(&mut ws, "notes/venv").unwrap();
+
+        assert!(dir.path().join("notes/venv").is_file());
+    }
+
+    #[test]
+    fn move_note_into_an_ignored_directory_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+        create_plain_note(&mut ws, "a.md").unwrap();
+
+        let err = ws.move_note("a.md", ".venv/a.md").unwrap_err();
+
+        assert_eq!(err.error_code(), "INVALID_ARGUMENT");
+        assert!(dir.path().join("a.md").is_file());
+        assert!(ws.notes.contains_key(&RelativePath::new("a.md")));
+    }
+
+    #[test]
+    fn move_folder_to_an_ignored_name_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+        create_plain_note(&mut ws, "topic/a.md").unwrap();
+
+        let err = ws.move_folder("topic", "archive/node_modules").unwrap_err();
+
+        assert_eq!(err.error_code(), "INVALID_ARGUMENT");
+        assert!(dir.path().join("topic/a.md").is_file());
+        assert!(!dir.path().join("archive").exists());
+    }
+
+    #[test]
+    fn add_file_inside_an_ignored_directory_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+        write_sample_note(dir.path(), "node_modules/x.md", 1);
+
+        let err = ws.add_file("node_modules/x.md").unwrap_err();
+
+        assert_eq!(err.error_code(), "INVALID_ARGUMENT");
+        assert!(ws.notes.is_empty());
+    }
+
+    #[test]
+    fn convert_to_note_inside_an_ignored_directory_leaves_the_file_untouched() {
+        let dir = TempDir::new().unwrap();
+        let mut ws = Workspace::open_or_init(dir.path()).unwrap();
+        let plain = dir.path().join("venv/plain.md");
+        std::fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        std::fs::write(&plain, "just text\n").unwrap();
+
+        let err = ws.convert_to_note("venv/plain.md", None).unwrap_err();
+
+        assert_eq!(err.error_code(), "INVALID_ARGUMENT");
+        assert_eq!(std::fs::read_to_string(&plain).unwrap(), "just text\n");
+        assert!(ws.notes.is_empty());
+    }
+
+    #[test]
+    fn is_ignored_path_ignores_the_ancestors_of_the_root() {
+        let outer = TempDir::new().unwrap();
+        let root = outer.path().join("node_modules/ws");
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = Workspace::open_or_init(&root).unwrap();
+        let absolute_note = ws.root.join("notes/a.md");
+
+        assert!(!ws.is_ignored_path(&absolute_note.to_string_lossy(), false));
+        assert!(!ws.is_ignored_path("notes/a.md", false));
+        assert!(ws.is_ignored_path("notes/node_modules/a.md", false));
+    }
+
+    #[test]
+    fn open_recovers_from_a_corrupt_index_file() {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+        write_sample_note(dir.path(), "a.md", 1);
+        std::fs::write(dir.path().join(".brainmap/index.db"), vec![0xAB_u8; 8192]).unwrap();
+
+        let ws = Workspace::open(dir.path()).unwrap();
+
+        let hits = ws
+            .index
+            .search("Body", &crate::index::SearchFilters::default())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "a.md");
     }
 }

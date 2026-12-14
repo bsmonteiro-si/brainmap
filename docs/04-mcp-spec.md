@@ -705,7 +705,7 @@ Read a workspace configuration value.
 }
 ```
 
-`key` is optional. Omit to return the full configuration object.
+`key` is optional. Omit to return the full configuration object. Keys: `name`, `version`, `note_types`, `edge_types`, `federation`, `ignore_dirs`, `unignore_dirs`. `ignore_dirs` returns `{"ignore_dirs": [...]}` with the effective list of ignored directory names (defaults plus configured additions, minus `unignore_dirs`), which can differ from the stored key shown in the full configuration object. `unignore_dirs` returns the stored key (`null` when unset).
 
 **Output:**
 ```json

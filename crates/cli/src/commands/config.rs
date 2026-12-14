@@ -34,6 +34,12 @@ pub fn execute(
                     println!("version: {}", ws.config.version);
                     println!("note_types: {}", ws.config.note_types.join(", "));
                     println!("edge_types: {}", ws.config.edge_types.join(", "));
+                    if let Some(ignore_dirs) = &ws.config.ignore_dirs {
+                        println!("ignore_dirs: {}", ignore_dirs.join(", "));
+                    }
+                    if let Some(unignore_dirs) = &ws.config.unignore_dirs {
+                        println!("unignore_dirs: {}", unignore_dirs.join(", "));
+                    }
                     if !ws.config.federation.is_empty() {
                         println!("federation:");
                         for f in &ws.config.federation {
@@ -51,6 +57,8 @@ pub fn execute(
                 "note_types" => serde_json::json!(ws.config.note_types),
                 "edge_types" => serde_json::json!(ws.config.edge_types),
                 "federation" => serde_json::json!(ws.config.federation),
+                "ignore_dirs" => serde_json::json!(ws.config.dir_ignore().names()),
+                "unignore_dirs" => serde_json::json!(ws.config.unignore_dirs),
                 other => {
                     return Err(brainmap_core::BrainMapError::ConfigError(format!(
                         "unknown config key: {}",

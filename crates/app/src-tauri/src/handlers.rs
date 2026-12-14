@@ -1,3 +1,4 @@
+use brainmap_core::config::DirIgnore;
 use brainmap_core::error::BrainMapError;
 use brainmap_core::index::SearchFilters;
 use brainmap_core::model::Direction;
@@ -711,6 +712,7 @@ pub fn handle_create_plain_file(
     body: Option<&str>,
 ) -> Result<String, String> {
     let abs = validate_relative_path(&ws.root, path)?;
+    reject_ignored_path(ws, path, false)?;
     if abs.exists() {
         return Err(format!("File already exists: {}", path));
     }
@@ -723,6 +725,18 @@ pub fn handle_create_plain_file(
     Ok(path.to_string())
 }
 
+/// Rejects a path that lies inside an ignored directory (or, for a directory,
+/// is one): nothing created there would be listed again after a reload.
+pub fn reject_ignored_path(ws: &Workspace, path: &str, is_dir: bool) -> Result<(), String> {
+    if ws.is_ignored_path(path, is_dir) {
+        return Err(format!(
+            "\"{}\" is inside an ignored folder (see ignore_dirs and unignore_dirs in .brainmap/config.yaml)",
+            path
+        ));
+    }
+    Ok(())
+}
+
 /// Write a plain (non-BrainMap) file's raw content.
 /// Rejects writes to files tracked in the BrainMap graph (use `update_note` instead).
 pub fn handle_write_plain_file(ws: &Workspace, path: &str, body: &str) -> Result<(), String> {
@@ -731,6 +745,11 @@ pub fn handle_write_plain_file(ws: &Workspace, path: &str, body: &str) -> Result
         return Err("Cannot write to a BrainMap-managed note via plain file API".to_string());
     }
     let abs = validate_relative_path(&ws.root, path)?;
+    // Saving a file that already exists inside an ignored folder is allowed (it
+    // can be open in a tab); creating one there is not.
+    if !abs.exists() {
+        reject_ignored_path(ws, path, false)?;
+    }
     std::fs::write(&abs, body).map_err(|e| format!("Failed to write file: {}", e))
 }
 
@@ -769,6 +788,7 @@ pub fn handle_move_plain_file(
     }
     let old_abs = validate_relative_path(&ws.root, old_path)?;
     let new_abs = validate_relative_path(&ws.root, new_path)?;
+    reject_ignored_path(ws, new_path, false)?;
     if !old_abs.exists() {
         return Err(format!("File not found: {}", old_path));
     }
@@ -885,7 +905,7 @@ pub fn handle_save_pdf_highlights(
 /// included — use `handle_list_workspace_symlinks` for that.
 pub fn handle_list_workspace_files(ws: &Workspace) -> Vec<String> {
     let mut entries = Vec::new();
-    walk_workspace(&ws.root, &ws.root, &mut entries);
+    walk_workspace(&ws.root, &ws.root, &ws.config.dir_ignore(), &mut entries);
     let mut files: Vec<String> = entries
         .into_iter()
         .filter_map(|e| match e {
@@ -904,7 +924,7 @@ pub fn handle_list_workspace_files(ws: &Workspace) -> Vec<String> {
 /// icon. Symlink files (rare) are not included.
 pub fn handle_list_workspace_symlinks(ws: &Workspace) -> Vec<String> {
     let mut entries = Vec::new();
-    walk_workspace(&ws.root, &ws.root, &mut entries);
+    walk_workspace(&ws.root, &ws.root, &ws.config.dir_ignore(), &mut entries);
     let mut links: Vec<String> = entries
         .into_iter()
         .filter_map(|e| match e {
@@ -921,10 +941,11 @@ pub fn handle_list_workspace_symlinks(ws: &Workspace) -> Vec<String> {
 pub(crate) fn collect_folder_files(
     base: &std::path::Path,
     dir: &std::path::Path,
+    ignore: &DirIgnore,
     out: &mut Vec<String>,
 ) {
     let mut entries = Vec::new();
-    walk_workspace(base, dir, &mut entries);
+    walk_workspace(base, dir, ignore, &mut entries);
     for e in entries {
         if let WorkspaceEntry::File(p) | WorkspaceEntry::SymlinkFile(p) = e {
             out.push(p);
@@ -1056,6 +1077,7 @@ pub fn handle_import_files(
             return Err("Cannot import into .brainmap directory".to_string());
         }
     }
+    reject_ignored_path(ws, target_dir, true)?;
 
     std::fs::create_dir_all(&target_abs)
         .map_err(|e| format!("Failed to create target directory: {}", e))?;
@@ -1117,6 +1139,23 @@ pub fn handle_import_files(
             continue;
         }
 
+        // A folder with an ignored name would be copied and then never listed.
+        if canonical_src.is_dir()
+            && ws
+                .config
+                .dir_ignore()
+                .is_ignored_dir_name(std::ffi::OsStr::new(&file_name))
+        {
+            failed.push(ImportFailureDto {
+                path: source.clone(),
+                error: format!(
+                    "\"{}\" is an ignored folder name (see ignore_dirs and unignore_dirs in .brainmap/config.yaml)",
+                    file_name
+                ),
+            });
+            continue;
+        }
+
         let dest_name = deduplicate_name(&target_abs, &file_name);
         let dest_path = target_abs.join(&dest_name);
 
@@ -1162,9 +1201,15 @@ pub fn handle_import_files(
 /// its contents appear under the in-workspace symlinked path.
 ///
 /// Broken symlinks (target does not exist) are logged and skipped.
+///
+/// Directories named in `ignore` are not descended into, whether real or
+/// symlinked, and an ignored symlinked directory emits no `SymlinkDir`. Every
+/// walker that feeds discovery (file tree, graph scan, watcher) must apply the
+/// same `DirIgnore`, or the tree and the graph disagree.
 pub(crate) fn walk_workspace(
     base: &std::path::Path,
     dir: &std::path::Path,
+    ignore: &DirIgnore,
     out: &mut Vec<WorkspaceEntry>,
 ) {
     let mut visited: std::collections::HashSet<std::path::PathBuf> =
@@ -1172,12 +1217,13 @@ pub(crate) fn walk_workspace(
     if let Ok(canonical_dir) = std::fs::canonicalize(dir) {
         visited.insert(canonical_dir);
     }
-    walk_workspace_inner(base, dir, out, &mut visited);
+    walk_workspace_inner(base, dir, ignore, out, &mut visited);
 }
 
 fn walk_workspace_inner(
     base: &std::path::Path,
     dir: &std::path::Path,
+    ignore: &DirIgnore,
     out: &mut Vec<WorkspaceEntry>,
     visited: &mut std::collections::HashSet<std::path::PathBuf>,
 ) {
@@ -1193,10 +1239,12 @@ fn walk_workspace_inner(
             continue;
         }
 
-        let lmeta = match std::fs::symlink_metadata(&path) {
-            Ok(m) => m,
+        // `DirEntry::file_type` does not follow symlinks and is answered from
+        // the directory record, so regular entries cost no extra syscall.
+        let file_type = match entry.file_type() {
+            Ok(t) => t,
             Err(e) => {
-                tracing::warn!(path = %path.display(), error = %e, "walk_workspace: symlink_metadata failed");
+                tracing::warn!(path = %path.display(), error = %e, "walk_workspace: file_type failed");
                 continue;
             }
         };
@@ -1206,7 +1254,7 @@ fn walk_workspace_inner(
             Err(_) => continue,
         };
 
-        if lmeta.file_type().is_symlink() {
+        if file_type.is_symlink() {
             // Resolve target to determine kind and apply cycle detection.
             let canonical = match std::fs::canonicalize(&path) {
                 Ok(c) => c,
@@ -1230,17 +1278,22 @@ fn walk_workspace_inner(
             };
 
             if target_meta.is_dir() {
+                if ignore.is_ignored_dir_name(&entry.file_name()) {
+                    continue;
+                }
                 out.push(WorkspaceEntry::SymlinkDir(rel.clone()));
                 if visited.insert(canonical) {
-                    walk_workspace_inner(base, &path, out, visited);
+                    walk_workspace_inner(base, &path, ignore, out, visited);
                 }
             } else if target_meta.is_file() {
                 out.push(WorkspaceEntry::SymlinkFile(rel));
             }
             // Other types (block device, fifo, etc.) — skip.
-        } else if lmeta.is_dir() {
-            walk_workspace_inner(base, &path, out, visited);
-        } else if lmeta.is_file() {
+        } else if file_type.is_dir() {
+            if !ignore.is_ignored_dir_name(&entry.file_name()) {
+                walk_workspace_inner(base, &path, ignore, out, visited);
+            }
+        } else if file_type.is_file() {
             out.push(WorkspaceEntry::File(rel));
         }
     }
@@ -2252,9 +2305,11 @@ Body.
         std::os::unix::fs::symlink(&external, workspace.join("parent/inner_link")).unwrap();
         let mut ws = Workspace::open(&workspace).unwrap();
         // Sanity: the note should be indexed under the symlink-prefixed path.
-        assert!(ws.notes.contains_key(&brainmap_core::model::RelativePath::new(
-            "parent/inner_link/note.md"
-        )));
+        assert!(ws
+            .notes
+            .contains_key(&brainmap_core::model::RelativePath::new(
+                "parent/inner_link/note.md"
+            )));
 
         let _ = handle_delete_folder(&mut ws, "parent", true).unwrap();
 
@@ -2266,9 +2321,11 @@ Body.
             "external target's tracked note must NOT be deleted via the inner symlink"
         );
         // Workspace state forgot the symlinked note.
-        assert!(!ws.notes.contains_key(&brainmap_core::model::RelativePath::new(
-            "parent/inner_link/note.md"
-        )));
+        assert!(!ws
+            .notes
+            .contains_key(&brainmap_core::model::RelativePath::new(
+                "parent/inner_link/note.md"
+            )));
     }
 
     #[cfg(unix)]
@@ -2295,5 +2352,251 @@ Body.
         assert!(!workspace.join("a").exists());
         // 'b' and its file survive.
         assert!(workspace.join("b/file.txt").exists());
+    }
+
+    // ── Ignored directories ───────────────────────────────────────────────
+
+    fn workspace_with_files(files: &[&str]) -> (TempDir, Workspace) {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+        for rel in files {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        let ws = Workspace::open(dir.path()).unwrap();
+        (dir, ws)
+    }
+
+    fn append_config_list(root: &std::path::Path, key: &str, entries: &[&str]) {
+        let config_path = root.join(".brainmap/config.yaml");
+        let mut yaml = std::fs::read_to_string(&config_path).unwrap();
+        yaml.push_str(&format!("{key}:\n"));
+        for e in entries {
+            yaml.push_str(&format!("- '{e}'\n"));
+        }
+        std::fs::write(config_path, yaml).unwrap();
+    }
+
+    #[test]
+    fn list_workspace_files_omits_ignored_directories() {
+        let (_dir, ws) = workspace_with_files(&[
+            "notes/a.txt",
+            "node_modules/pkg/index.js",
+            "proj/sub/node_modules/dep/x.js",
+            "proj/sub/kept.csv",
+            "proj/node_modules.txt",
+        ]);
+
+        let files = handle_list_workspace_files(&ws);
+
+        assert_eq!(
+            files,
+            vec!["notes/a.txt", "proj/node_modules.txt", "proj/sub/kept.csv"]
+        );
+    }
+
+    #[test]
+    fn list_workspace_files_keeps_a_file_named_like_an_ignored_directory() {
+        let (_dir, ws) = workspace_with_files(&["tools/venv"]);
+
+        let files = handle_list_workspace_files(&ws);
+
+        assert_eq!(files, vec!["tools/venv"]);
+    }
+
+    #[test]
+    fn list_workspace_files_honors_ignore_and_unignore_dirs_from_config() {
+        let (dir, _) = workspace_with_files(&[
+            "target/release/bin",
+            "node_modules/pkg/index.js",
+            "kept.txt",
+        ]);
+        append_config_list(dir.path(), "ignore_dirs", &["target"]);
+        append_config_list(dir.path(), "unignore_dirs", &["node_modules"]);
+        let ws = Workspace::open(dir.path()).unwrap();
+
+        let files = handle_list_workspace_files(&ws);
+
+        assert_eq!(files, vec!["kept.txt", "node_modules/pkg/index.js"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_skips_a_symlinked_directory_with_an_ignored_name() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        std::fs::write(external.join("dep.js"), "x").unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("linked")).unwrap();
+        let ws = Workspace::open(&workspace).unwrap();
+
+        let files = handle_list_workspace_files(&ws);
+        let symlinks = handle_list_workspace_symlinks(&ws);
+
+        assert_eq!(files, vec!["linked/dep.js"]);
+        assert_eq!(symlinks, vec!["linked"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_keeps_a_symlink_to_a_file_with_an_ignored_name() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::write(outer.path().join("real.txt"), "x").unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink(outer.path().join("real.txt"), workspace.join("venv")).unwrap();
+        let ws = Workspace::open(&workspace).unwrap();
+
+        let files = handle_list_workspace_files(&ws);
+
+        assert_eq!(files, vec!["venv"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_walks_a_plain_link_into_an_ignored_directory() {
+        // The rule is about the name being descended into, not the target path.
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        std::fs::create_dir_all(workspace.join("node_modules/pkg")).unwrap();
+        std::fs::write(workspace.join("node_modules/pkg/index.js"), "x").unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink("node_modules/pkg", workspace.join("vendored")).unwrap();
+        let ws = Workspace::open(&workspace).unwrap();
+
+        let files = handle_list_workspace_files(&ws);
+        let symlinks = handle_list_workspace_symlinks(&ws);
+
+        assert_eq!(files, vec!["vendored/index.js"]);
+        assert_eq!(symlinks, vec!["vendored"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_workspace_symlinks_omits_links_inside_ignored_directories() {
+        let outer = TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        std::fs::create_dir_all(workspace.join("proj/node_modules")).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        Workspace::open_or_init(&workspace).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("proj/node_modules/dep")).unwrap();
+        let ws = Workspace::open(&workspace).unwrap();
+
+        let symlinks = handle_list_workspace_symlinks(&ws);
+
+        assert!(symlinks.is_empty(), "symlinks: {:?}", symlinks);
+    }
+
+    #[test]
+    fn collect_folder_files_omits_ignored_subdirectories() {
+        let (dir, ws) = workspace_with_files(&[
+            "proj/src/main.py",
+            "proj/node_modules/pkg/index.js",
+            "other/x.txt",
+        ]);
+        let mut files = Vec::new();
+
+        collect_folder_files(
+            dir.path(),
+            &dir.path().join("proj"),
+            &ws.config.dir_ignore(),
+            &mut files,
+        );
+
+        assert_eq!(files, vec!["proj/src/main.py"]);
+    }
+
+    #[test]
+    fn create_plain_file_inside_an_ignored_directory_is_rejected() {
+        let (dir, ws) = workspace_with_files(&[]);
+
+        let result = handle_create_plain_file(&ws, "proj/node_modules/x.txt", None);
+
+        assert!(result.unwrap_err().contains("ignored folder"));
+        assert!(!dir.path().join("proj").exists());
+    }
+
+    #[test]
+    fn move_plain_file_into_an_ignored_directory_is_rejected() {
+        let (dir, ws) = workspace_with_files(&["data.txt"]);
+
+        let result = handle_move_plain_file(&ws, "data.txt", "node_modules/data.txt");
+
+        assert!(result.unwrap_err().contains("ignored folder"));
+        assert!(dir.path().join("data.txt").exists());
+        assert!(!dir.path().join("node_modules").exists());
+    }
+
+    #[test]
+    fn write_plain_file_creates_nothing_inside_an_ignored_directory() {
+        let (dir, ws) = workspace_with_files(&["node_modules/pkg/existing.txt"]);
+
+        let created = handle_write_plain_file(&ws, "node_modules/pkg/new.txt", "x");
+        let saved = handle_write_plain_file(&ws, "node_modules/pkg/existing.txt", "edited");
+
+        assert!(created.unwrap_err().contains("ignored folder"));
+        assert!(!dir.path().join("node_modules/pkg/new.txt").exists());
+        assert!(saved.is_ok());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("node_modules/pkg/existing.txt")).unwrap(),
+            "edited"
+        );
+    }
+
+    #[test]
+    fn import_into_an_ignored_directory_is_rejected() {
+        let (dir, ws) = workspace_with_files(&[]);
+        let source = TempDir::new().unwrap();
+        std::fs::write(source.path().join("a.txt"), "x").unwrap();
+        let sources = vec![source.path().join("a.txt").to_string_lossy().into_owned()];
+
+        let result = handle_import_files(&ws, &sources, "proj/node_modules");
+
+        assert!(result.unwrap_err().contains("ignored folder"));
+        assert!(!dir.path().join("proj").exists());
+    }
+
+    #[test]
+    fn import_of_a_folder_with_an_ignored_name_fails_for_that_source_only() {
+        let (dir, ws) = workspace_with_files(&[]);
+        let source = TempDir::new().unwrap();
+        std::fs::create_dir_all(source.path().join("node_modules/pkg")).unwrap();
+        std::fs::write(source.path().join("node_modules/pkg/index.js"), "x").unwrap();
+        std::fs::write(source.path().join("notes.txt"), "x").unwrap();
+        let sources = vec![
+            source
+                .path()
+                .join("node_modules")
+                .to_string_lossy()
+                .into_owned(),
+            source
+                .path()
+                .join("notes.txt")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+
+        let result = handle_import_files(&ws, &sources, "").unwrap();
+
+        assert_eq!(result.imported, vec!["notes.txt"]);
+        assert_eq!(result.failed.len(), 1);
+        assert!(result.failed[0].error.contains("ignored folder name"));
+        assert!(!dir.path().join("node_modules").exists());
+    }
+
+    #[test]
+    fn reject_ignored_path_treats_directories_and_files_differently() {
+        let (_dir, ws) = workspace_with_files(&[]);
+
+        assert!(reject_ignored_path(&ws, "proj/node_modules", true).is_err());
+        assert!(reject_ignored_path(&ws, "proj/node_modules", false).is_ok());
+        assert!(reject_ignored_path(&ws, "proj/src", true).is_ok());
     }
 }

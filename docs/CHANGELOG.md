@@ -2,6 +2,19 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Large Workspaces: Ignored Directories, Batched File Events, Self-Healing Index
+
+Measured on a 140,169-file workspace (21 GB, about 300 notes) that froze the app and, with a corrupt `index.db`, no longer opened at all.
+
+- **Ignored directories**: discovery no longer descends into `.git`, `.hg`, `.svn`, `node_modules`, `.venv`, `venv`, `site-packages`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.tox`, at any depth. Their contents are absent from the graph, search, the file tree and watcher events. The new optional `ignore_dirs` key in `.brainmap/config.yaml` adds names, and `unignore_dirs` takes names out of the list. On the test workspace the file list went from 140,169 to 39,853 paths and no note was lost. **Behavior change**: a note stored inside a directory with one of these names is no longer part of the graph; list the name under `unignore_dirs` to bring it back.
+- **Write guards**: creating, importing, converting, duplicating or moving a note, file or folder into an ignored directory is rejected before anything is written, because it would vanish on the next open. Saving a file that already exists there still works. Deleting a folder still deletes ignored directories inside it, and the delete dialog now says so.
+- **Self-healing index**: a corrupt `index.db` is deleted and recreated on open; if the file cannot be used, the session runs on an in-memory index. Before this, `database disk image is malformed` blocked opening until the file was deleted by hand.
+- **Batched file events**: the watcher emits one `files-changed` event per debounce batch for non-markdown files, where it used to emit one per file. A modification of an already listed file no longer changes the store, so it no longer rebuilds the file tree. Before, each such event rebuilt the tree over the whole list (488 ms for 140,169 paths).
+- **Cheaper tree build**: `buildTree` looks up a file's parent folder directly and deduplicates with a set, where it used to re-join every path prefix and scan the parent's children per file. 507 ms to 114 ms on 140,169 paths, 94 ms to 26 ms on the 39,839 paths that remain after the ignore list (counted from a `find` listing; the app itself reported 39,853).
+- **Walker**: `walk_workspace` reads the entry type from the directory record and no longer calls `lstat` per entry.
+- **CLI and MCP**: `brainmap config ignore_dirs` and `config_get` with `key: "ignore_dirs"` return the effective list; `unignore_dirs` returns the stored key.
+- **Docs**: `docs/decisions/008-ignored-directories.md`, `docs/06-architecture.md` § Ignored directories and § Search index recovery, `docs/02-data-model.md` § `ignore_dirs` and `unignore_dirs`.
+
 ## Fix: Font Presets Fell Back Silently; Monaco and IntelliJ Fonts Added
 
 - **Bug**: nine presets (Inter, Roboto, Lora, Merriweather, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono) were neither bundled nor installed, so choosing them changed nothing. "SF Pro" named families WebKit does not resolve. Font sizes were unaffected.

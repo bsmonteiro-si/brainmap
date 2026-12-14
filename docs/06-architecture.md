@@ -185,6 +185,8 @@ The core library provides incremental methods for the file watcher to use:
 
 `GraphDiff` contains `added_nodes`, `removed_nodes`, `added_edges`, `removed_edges` for the frontend to apply incrementally.
 
+**Batching:** the debouncer delivers the changed paths of one tick in one callback. Non-markdown paths of a callback are deduplicated and processed as one batch (`process_plain_changes`), which emits at most one `files-changed` event. `added_files` carries new and modified files alike; the frontend's `applyFilesChanged` (`graphDiff.ts`) returns the same array when the file list does not change, so a burst of writes to existing files (a running experiment appending to logs) causes no store update and no file tree rebuild. Markdown paths are still processed one file at a time.
+
 **Platform Notes:**
 - **macOS**: Uses FSEvents, which is efficient and does not require per-directory watches.
 - **Linux**: Uses inotify, which requires a watch per directory. Deeply nested workspaces can hit the default inotify watch limit (8192 on many distros). The app should log a warning and recommend `sysctl fs.inotify.max_user_watches=65536` adjustment. Polling mode is available as a fallback when inotify limits are reached.
@@ -319,10 +321,10 @@ app/
 
 ```
 1. CLI/App reads .brainmap/config.yaml
-2. Workspace Manager scans all .md files
+2. Workspace Manager scans all .md files, skipping ignored directories (see § Ignored directories)
 3. Parser extracts frontmatter + inline links from each file
 4. Graph Engine builds in-memory graph (explicit + directory-derived edges)
-5. Indexer checks index freshness, incrementally updates stale entries
+5. Indexer rebuilds the search index from the parsed notes (a corrupt index file is replaced; see § Search index recovery)
 6. File Watcher starts monitoring the directory
 7. UI renders graph from in-memory state
 ```
@@ -469,9 +471,38 @@ History: on 2026-12-03 a discarded untitled tab's text was written over the neig
 
 Maintenance: when adding an `editorStore` action that changes `editedBody`, `editedFrontmatter`, `isDirty`, `conflictState`, `viewMode`, or scroll state, mirror it with `patchEditorTab`. When adding a new way to load a buffer, take a generation with `beginBufferSwap()`, check it after each `await`, set every owner field (spread `NO_OWNER` first), make sure `editorTabId()` resolves to its tab, and add a case to `tabActions.test.ts`.
 
+## Ignored directories
+
+A workspace can contain dependency and cache trees that dwarf the notes (one real workspace: 140,169 files, 100,000 of them under `.venv` and `__pycache__`, about 300 notes). Discovery skips directories whose name is in the workspace's ignore list: the built-in `DEFAULT_IGNORED_DIRS`, plus the `ignore_dirs` key of `config.yaml`, minus its `unignore_dirs` key (see `docs/02-data-model.md` § `ignore_dirs` and `unignore_dirs`, and `docs/decisions/008-ignored-directories.md` for why this is name-based and not `.gitignore`-based).
+
+The rule lives in one type, `brainmap_core::config::DirIgnore`, built by `WorkspaceConfig::dir_ignore()`. A directory, or a symlink that resolves to a directory, with an ignored name is not descended into. The workspace root itself is never ignored. Enforcement points:
+
+- **Graph scan**: `scan_md_files` prunes with `WalkDir::filter_entry`.
+- **File tree**: `walk_workspace` skips ignored directories and emits no `SymlinkDir` entry for an ignored symlinked directory, so `list_workspace_files`, `list_workspace_symlinks`, `collect_folder_files` and the watcher's symlink map all agree.
+- **Watcher**: `process_md_change` and `process_plain_changes` read the root and the `DirIgnore` from the slot on every event and drop paths with an ignored ancestor. They do not capture the list at watcher start, because `refresh_workspace` replaces the slot's workspace and config without restarting the watcher. Symlink-target watches are still fixed at open time.
+- **Writes**: `Workspace::create_note`, `convert_to_note`, `add_file`, `move_note` and `move_folder` return `INVALID_ARGUMENT` for a destination inside an ignored directory. In the Tauri crate, `create_folder`, `create_plain_file`, `move_plain_file`, `import_files` (target directory), `duplicate_note` and `write_plain_file` (only when the file does not exist yet) reject it through `handlers::reject_ignored_path`. `import_files` also refuses a source folder whose own name is ignored: that source is reported in `failed` and the other sources are still imported. Commands that register expected writes (`move_note`, `move_folder`, `move_plain_file`, `create_plain_file`, `write_plain_file`) run the check before registering: a registration left behind by a rejected command makes the watcher drop the next external change to that path. Anything created there would vanish on the next open. The check always runs before the first write to disk: `convert_to_note` and `duplicate_note` write a file and then call `add_file`, so relying on `add_file`'s own check would leave a modified file behind an error.
+
+What is deliberately not filtered: deleting a folder removes ignored directories inside it (`delete_remaining_files_recursive`), and importing a folder copies the ignored directories nested in it (`copy_dir_recursive`). The delete dialog counts from the file list, so it states that ignored contents are not counted and are deleted too. Reads by explicit path (`read_plain_file`) work inside ignored directories.
+
+Known consequences: a canvas file node that points into an ignored directory shows as missing, because existence is derived from the file list.
+
+Maintenance: any new code that walks the workspace to discover files must take a `DirIgnore` and apply it the same way; otherwise the tree, the graph and the watcher disagree. Any new command that creates or moves something in the workspace must call `Workspace::is_ignored_path` (or `reject_ignored_path`) before it writes. When adding a default name, check that it cannot be a hand-made notes folder, because a wrong default hides a user's notes. Update `docs/02-data-model.md` § `ignore_dirs` and `unignore_dirs` together with `DEFAULT_IGNORED_DIRS`.
+
+## Search index recovery
+
+`Workspace::load_from_root` rebuilds the whole index on every open through `Index::open_rebuilt` (`crates/core/src/index.rs`), so `index.db` is a pure cache. The index must never be the reason a workspace cannot open:
+
+1. If opening or rebuilding fails with SQLite `DatabaseCorrupt` or `NotADatabase`, the connection is dropped, `index.db-wal` and `index.db-shm` are removed first (a fresh database next to a stale WAL would replay it), then `index.db`, and the open is retried once.
+2. If that also fails, or the first failure is of another kind (read-only `.brainmap`, disk full, lock held by another process), the session uses an in-memory index. A first failure of another kind leaves the file untouched; a failed retry may leave it deleted or half-created, and the next open tries again.
+3. Only a failing in-memory rebuild is reported, as `INDEX_CORRUPT`.
+
+Each step logs a warning that names the path and the error.
+
 ## Symlinks
 
 BrainMap follows symbolic links inside the workspace, modeled on IntelliJ's behavior. Three walkers participate:
+
+All three skip ignored directories, including a symlink with an ignored name that resolves to a directory, and symlinks located inside an ignored directory (see § Ignored directories). A symlink with a non-ignored name that points into an ignored directory is still followed by the scan and the file tree walk. When that target is inside the workspace, its watcher events arrive under the ignored path and are dropped, so those files are listed but do not update live.
 
 - **`scan_md_files`** (`crates/core/src/workspace.rs`): graph indexer. Uses `WalkDir::follow_links(true)` for cycle-safe traversal, then dedupes by canonical path. When the same canonical file is reachable via multiple relative paths, the entry with the shortest component count (lex tiebreak) wins. Broken symlinks (`canonicalize` returns `ErrorKind::NotFound`) are skipped with a warning.
 - **`walk_workspace`** (`crates/app/src-tauri/src/handlers.rs`): file tree walker. Follows all symlinks (with cycle detection via canonical-dir tracking) and emits a `WorkspaceEntry::SymlinkDir` marker for each symlinked directory. Powers both `list_workspace_files` (paths only, no dedup) and `list_workspace_symlinks` (the directory paths themselves).

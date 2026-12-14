@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { NodeDto, EdgeDto, WorkspaceEvent } from "../api/types";
-import { applyTopologyDiff } from "./graphDiff";
+import { applyFilesChanged, applyTopologyDiff } from "./graphDiff";
 
 function makeNodes(...items: [string, string, string][]): Map<string, NodeDto> {
   const m = new Map<string, NodeDto>();
@@ -248,6 +248,47 @@ describe("applyTopologyDiff", () => {
       const result = applyTopologyDiff(state, event);
       expect(result.nodes.size).toBe(1);
       expect(result.edges).toHaveLength(1);
+    });
+  });
+
+  describe("applyFilesChanged", () => {
+    it("returns the same array when only existing files were modified", () => {
+      const files = ["a.log", "b.csv"];
+      expect(applyFilesChanged(files, ["a.log", "b.csv"], [])).toBe(files);
+    });
+
+    it("returns the same array when an unknown path is removed", () => {
+      const files = ["a.log"];
+      expect(applyFilesChanged(files, [], ["never-listed/node_modules"])).toBe(files);
+    });
+
+    it("returns the same array for an empty event", () => {
+      const files = ["a.log"];
+      expect(applyFilesChanged(files, [], [])).toBe(files);
+    });
+
+    it("appends new paths once and leaves the input untouched", () => {
+      const files = ["a.log"];
+      const next = applyFilesChanged(files, ["b.csv", "b.csv", "a.log"], []);
+      expect(next).toEqual(["a.log", "b.csv"]);
+      expect(next).not.toBe(files);
+      expect(files).toEqual(["a.log"]);
+    });
+
+    it("removes listed paths and leaves the input untouched", () => {
+      const files = ["a.log", "b.csv", "c.txt"];
+      const next = applyFilesChanged(files, [], ["b.csv"]);
+      expect(next).toEqual(["a.log", "c.txt"]);
+      expect(files).toEqual(["a.log", "b.csv", "c.txt"]);
+    });
+
+    it("keeps a path that is both removed and added", () => {
+      const next = applyFilesChanged(["a.log", "b.csv"], ["a.log"], ["a.log"]);
+      expect([...next].sort()).toEqual(["a.log", "b.csv"]);
+    });
+
+    it("adds a path that is both removed and added but was not listed", () => {
+      expect(applyFilesChanged(["a.log"], ["new.txt"], ["new.txt"])).toEqual(["a.log", "new.txt"]);
     });
   });
 

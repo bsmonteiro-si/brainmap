@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tracing::{debug, error, warn};
 
+use brainmap_core::config::DirIgnore;
 use brainmap_core::model::{Edge, EdgeKind, NodeData, RelativePath};
 
 use crate::state::AppState;
@@ -147,7 +148,10 @@ pub(crate) fn edge_to_payload(e: &Edge) -> EdgeDtoPayload {
 /// Represents whether a watched file is a BrainMap note (.md) or a plain file.
 enum WatchedFile {
     Markdown(PathBuf),
-    Plain(PathBuf),
+    /// The non-markdown paths of one debouncer callback (the debouncer reports
+    /// each path once). Sent as one unit so the frontend gets one
+    /// `files-changed` event per burst.
+    PlainBatch(Vec<PathBuf>),
 }
 
 /// Start watching `workspace_root` recursively. Debounces events by 1 second.
@@ -162,6 +166,7 @@ pub fn start_watcher(
     app_handle: AppHandle,
     canonical_root: String,
     workspace_root: &Path,
+    ignore: &DirIgnore,
 ) -> notify_debouncer_mini::Debouncer<notify::RecommendedWatcher> {
     let (tx, mut rx) = mpsc::unbounded_channel::<WatchedFile>();
 
@@ -190,12 +195,13 @@ pub fn start_watcher(
         );
         Vec::new()
     } else {
-        build_symlink_rewrite_map(workspace_root, &canonical_workspace_root)
+        build_symlink_rewrite_map(workspace_root, &canonical_workspace_root, ignore)
     });
     let link_map_for_closure = link_map.clone();
 
     let mut debouncer = new_debouncer(Duration::from_secs(1), move |result: Result<Vec<notify_debouncer_mini::DebouncedEvent>, _>| {
         if let Ok(events) = result {
+            let mut plain_batch: Vec<PathBuf> = Vec::new();
             for event in events {
                 if event.kind != DebouncedEventKind::Any {
                     continue;
@@ -214,10 +220,13 @@ pub fn start_watcher(
                 } else if rewritten_path.is_file() || !rewritten_path.exists() {
                     // File exists → added/modified; doesn't exist → may be removed
                     debug!(path = %rewritten_path.display(), "watcher: plain file event");
-                    let _ = tx.send(WatchedFile::Plain(rewritten_path));
+                    plain_batch.push(rewritten_path);
                 } else {
                     debug!(path = %rewritten_path.display(), is_file = rewritten_path.is_file(), exists = rewritten_path.exists(), "watcher: skipped non-file event");
                 }
+            }
+            if !plain_batch.is_empty() {
+                let _ = tx.send(WatchedFile::PlainBatch(plain_batch));
             }
         }
     })
@@ -266,8 +275,8 @@ pub fn start_watcher(
                 WatchedFile::Markdown(path) => {
                     process_md_change(&app_handle, &root_key, path).await;
                 }
-                WatchedFile::Plain(path) => {
-                    process_plain_change(&app_handle, &root_key, path).await;
+                WatchedFile::PlainBatch(paths) => {
+                    process_plain_changes(&app_handle, &root_key, paths);
                 }
             }
         }
@@ -280,22 +289,29 @@ pub fn start_watcher(
 async fn process_md_change(app: &AppHandle, root_key: &str, path: PathBuf) {
     let state = app.state::<AppState>();
 
-    // Get the actual workspace root from the slot (for path stripping).
-    let workspace_root = match state.with_slot(root_key, |slot| Ok(slot.workspace.root.clone())) {
-        Ok(root) => root,
-        Err(_) => return, // Slot was removed (workspace closed)
+    // Root (for path stripping) and ignore list come from the slot on every
+    // event: `refresh_workspace` replaces the slot's workspace and config
+    // without restarting this watcher.
+    let (workspace_root, ignore) = match slot_root_and_ignore(&state, root_key) {
+        Some(pair) => pair,
+        None => return, // Slot was removed (workspace closed)
     };
 
-    let rel_path = match path.strip_prefix(&workspace_root) {
-        Ok(rel) => RelativePath::new(&rel.to_string_lossy().replace('\\', "/")),
+    let rel = match path.strip_prefix(&workspace_root) {
+        Ok(rel) => rel,
         Err(_) => return,
     };
-    let rel_path_str = rel_path.as_str().to_string();
 
-    // Expected writes are scoped per slot.
+    // Expected writes are scoped per slot. Consumed before the ignore check, so
+    // a registration for a path inside an ignored directory does not stay behind.
     if state.consume_expected_write(root_key, &path) {
         return;
     }
+    if ignore.has_ignored_ancestor(rel) {
+        return;
+    }
+    let rel_path = RelativePath::new(&rel.to_string_lossy().replace('\\', "/"));
+    let rel_path_str = rel_path.as_str().to_string();
 
     let path_exists = path.exists();
     let path_is_known = state
@@ -361,34 +377,72 @@ async fn process_md_change(app: &AppHandle, root_key: &str, path: PathBuf) {
     }
 }
 
-/// Process a non-markdown file change event (additions/removals only).
-async fn process_plain_change(app: &AppHandle, root_key: &str, path: PathBuf) {
+fn slot_root_and_ignore(state: &AppState, root_key: &str) -> Option<(PathBuf, DirIgnore)> {
+    state
+        .with_slot(root_key, |slot| {
+            Ok((
+                slot.workspace.root.clone(),
+                slot.workspace.config.dir_ignore(),
+            ))
+        })
+        .ok()
+}
+
+/// Process the non-markdown changes of one debouncer callback and emit at most
+/// one `files-changed` event for all of them.
+fn process_plain_changes(app: &AppHandle, root_key: &str, paths: Vec<PathBuf>) {
     let state = app.state::<AppState>();
-    debug!(path = %path.display(), root = %root_key, "watcher: process_plain_change entered");
-
-    let workspace_root = match state.with_slot(root_key, |slot| Ok(slot.workspace.root.clone())) {
-        Ok(root) => root,
-        Err(_) => return,
+    let (workspace_root, ignore) = match slot_root_and_ignore(&state, root_key) {
+        Some(pair) => pair,
+        None => return,
     };
 
-    let rel_path = match path.strip_prefix(&workspace_root) {
-        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-        Err(_) => return,
-    };
+    // No slot lock is held here: `exists()` can be slow on cloud-backed paths.
+    // Expected writes are scoped per slot and consumed under a short lock each.
+    let (added, removed) = partition_plain_changes(&workspace_root, &ignore, paths, |path| {
+        state.consume_expected_write(root_key, path)
+    });
 
-    // Expected writes are scoped per slot.
-    if state.consume_expected_write(root_key, &path) {
-        debug!(path = %rel_path, root = %root_key, "watcher: consumed expected write, skipping");
+    if added.is_empty() && removed.is_empty() {
         return;
     }
+    debug!(root = %root_key, added = added.len(), removed = removed.len(), "watcher: emitting files-changed");
+    emit_files_changed_event(app, root_key, added, removed);
+}
 
-    if path.exists() {
-        debug!(path = %rel_path, root = %root_key, "watcher: emitting files-changed (added)");
-        emit_files_changed_event(app, root_key, vec![rel_path], vec![]);
-    } else {
-        debug!(path = %rel_path, root = %root_key, "watcher: emitting files-changed (removed)");
-        emit_files_changed_event(app, root_key, vec![], vec![rel_path]);
+/// Split changed paths into workspace-relative `(added_or_modified, removed)`.
+/// Paths outside `workspace_root`, inside an ignored directory, or matching an
+/// expected write are dropped.
+fn partition_plain_changes(
+    workspace_root: &Path,
+    ignore: &DirIgnore,
+    paths: Vec<PathBuf>,
+    mut is_expected_write: impl FnMut(&Path) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    for path in paths {
+        let rel = match path.strip_prefix(workspace_root) {
+            Ok(rel) => rel,
+            Err(_) => continue,
+        };
+        let rel_path = rel.to_string_lossy().replace('\\', "/");
+        // Consumed before the ignore check, so a registration for a path inside
+        // an ignored directory does not stay behind.
+        if is_expected_write(&path) {
+            debug!(path = %rel_path, "watcher: consumed expected write, skipping");
+            continue;
+        }
+        if ignore.has_ignored_ancestor(rel) {
+            continue;
+        }
+        if path.exists() {
+            added.push(rel_path);
+        } else {
+            removed.push(rel_path);
+        }
     }
+    (added, removed)
 }
 
 /// Walk the workspace and return `(canonical_target, in_workspace_link_path)` pairs
@@ -401,11 +455,12 @@ async fn process_plain_change(app: &AppHandle, root_key: &str, path: PathBuf) {
 fn build_symlink_rewrite_map(
     workspace_root: &Path,
     canonical_workspace_root: &Path,
+    ignore: &DirIgnore,
 ) -> Vec<(PathBuf, PathBuf)> {
     use crate::handlers::{walk_workspace, WorkspaceEntry};
 
     let mut entries = Vec::new();
-    walk_workspace(workspace_root, workspace_root, &mut entries);
+    walk_workspace(workspace_root, workspace_root, ignore, &mut entries);
 
     let mut map: Vec<(PathBuf, PathBuf)> = Vec::new();
     for entry in entries {
@@ -497,9 +552,147 @@ mod tests {
         std::os::unix::fs::symlink("inner", workspace.join("inner_alias")).unwrap();
 
         let canonical_ws = std::fs::canonicalize(&workspace).unwrap();
-        let map = build_symlink_rewrite_map(&workspace, &canonical_ws);
+        let map = build_symlink_rewrite_map(&workspace, &canonical_ws, &default_ignore());
 
         assert_eq!(map.len(), 1, "map: {:?}", map);
         assert_eq!(map[0].1, workspace.join("ext_link"));
+    }
+
+    fn default_ignore() -> DirIgnore {
+        DirIgnore::from_config(&[], &[])
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_symlink_rewrite_map_skips_ignored_symlinks() {
+        let outer = tempfile::TempDir::new().unwrap();
+        let workspace = outer.path().join("ws");
+        let external = outer.path().join("ext");
+        let other_external = outer.path().join("ext2");
+        std::fs::create_dir_all(workspace.join("proj/node_modules")).unwrap();
+        std::fs::create_dir(&external).unwrap();
+        std::fs::create_dir(&other_external).unwrap();
+        // Symlink inside an ignored directory, and a symlink that is itself
+        // named like one: neither gets a watch.
+        std::os::unix::fs::symlink(&external, workspace.join("proj/node_modules/dep")).unwrap();
+        std::os::unix::fs::symlink(&external, workspace.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(&other_external, workspace.join("kept_link")).unwrap();
+
+        let canonical_ws = std::fs::canonicalize(&workspace).unwrap();
+        let map = build_symlink_rewrite_map(&workspace, &canonical_ws, &default_ignore());
+
+        assert_eq!(map.len(), 1, "map: {:?}", map);
+        assert_eq!(map[0].1, workspace.join("kept_link"));
+    }
+
+    #[test]
+    fn partition_plain_changes_splits_existing_and_missing_paths() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("data")).unwrap();
+        std::fs::write(root.join("data/run.log"), "x").unwrap();
+        let paths = vec![root.join("data/run.log"), root.join("data/gone.csv")];
+
+        let (added, removed) = partition_plain_changes(root, &default_ignore(), paths, |_| false);
+
+        assert_eq!(added, vec!["data/run.log"]);
+        assert_eq!(removed, vec!["data/gone.csv"]);
+    }
+
+    #[test]
+    fn partition_plain_changes_drops_paths_inside_ignored_directories() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("proj/node_modules/pkg")).unwrap();
+        std::fs::write(root.join("proj/node_modules/pkg/index.js"), "x").unwrap();
+        std::fs::write(root.join("proj/node_modules.txt"), "x").unwrap();
+        let paths = vec![
+            root.join("proj/node_modules/pkg/index.js"),
+            root.join("proj/node_modules/pkg/removed.js"),
+            root.join("proj/node_modules.txt"),
+        ];
+
+        let (added, removed) = partition_plain_changes(root, &default_ignore(), paths, |_| false);
+
+        assert_eq!(added, vec!["proj/node_modules.txt"]);
+        assert!(removed.is_empty(), "removed: {:?}", removed);
+    }
+
+    #[test]
+    fn partition_plain_changes_honors_configured_ignore_names() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("target/release")).unwrap();
+        std::fs::write(root.join("target/release/bin"), "x").unwrap();
+        let ignore = DirIgnore::from_config(&["target".to_string()], &[]);
+
+        let (added, removed) =
+            partition_plain_changes(root, &ignore, vec![root.join("target/release/bin")], |_| {
+                false
+            });
+
+        assert!(added.is_empty() && removed.is_empty());
+    }
+
+    #[test]
+    fn partition_plain_changes_drops_expected_writes_and_foreign_paths() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let other = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("own.txt"), "x").unwrap();
+        std::fs::write(root.join("external.txt"), "x").unwrap();
+        std::fs::write(other.path().join("foreign.txt"), "x").unwrap();
+        let own = root.join("own.txt");
+        let paths = vec![
+            own.clone(),
+            root.join("external.txt"),
+            other.path().join("foreign.txt"),
+        ];
+
+        let (added, removed) =
+            partition_plain_changes(root, &default_ignore(), paths, |p| p == own.as_path());
+
+        assert_eq!(added, vec!["external.txt"]);
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn partition_plain_changes_consumes_expected_writes_inside_ignored_directories() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        std::fs::write(root.join("node_modules/pkg/saved.txt"), "x").unwrap();
+        let mut asked: Vec<PathBuf> = Vec::new();
+
+        let (added, removed) = partition_plain_changes(
+            root,
+            &default_ignore(),
+            vec![root.join("node_modules/pkg/saved.txt")],
+            |p| {
+                asked.push(p.to_path_buf());
+                true
+            },
+        );
+
+        assert!(added.is_empty() && removed.is_empty());
+        assert_eq!(asked, vec![root.join("node_modules/pkg/saved.txt")]);
+    }
+
+    #[test]
+    fn partition_plain_changes_keeps_a_removed_directory_with_an_ignored_name() {
+        // A deleted directory arrives as a path that no longer exists. Only
+        // ancestors are checked, so it is reported and the frontend drops it.
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+
+        let (added, removed) = partition_plain_changes(
+            root,
+            &default_ignore(),
+            vec![root.join("proj/node_modules")],
+            |_| false,
+        );
+
+        assert!(added.is_empty());
+        assert_eq!(removed, vec!["proj/node_modules"]);
     }
 }

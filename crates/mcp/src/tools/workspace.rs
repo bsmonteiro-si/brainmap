@@ -171,6 +171,12 @@ pub fn config_get(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Ca
         Some("note_types") => BrainMapMcp::ok_json(&serde_json::json!({ "note_types": ws.config.note_types })),
         Some("edge_types") => BrainMapMcp::ok_json(&serde_json::json!({ "edge_types": ws.config.edge_types })),
         Some("federation") => BrainMapMcp::ok_json(&serde_json::json!({ "federation": ws.config.federation })),
+        Some("ignore_dirs") => BrainMapMcp::ok_json(
+            &serde_json::json!({ "ignore_dirs": ws.config.dir_ignore().names() }),
+        ),
+        Some("unignore_dirs") => BrainMapMcp::ok_json(
+            &serde_json::json!({ "unignore_dirs": ws.config.unignore_dirs }),
+        ),
         Some(other) => BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(
             format!("unknown config key: {}", other),
         )),

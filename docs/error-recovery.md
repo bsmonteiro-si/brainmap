@@ -221,11 +221,13 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 
 **Cause:** The SQLite FTS5 search index is in an inconsistent state — schema mismatch, missing tables, or integrity check failure.
 
+On workspace open this error is the last resort. `Index::open_rebuilt` first recreates a corrupt `index.db` and, if the file cannot be used at all, falls back to an in-memory index for the session; `INDEX_CORRUPT` is returned from open only when the in-memory rebuild fails too. See `docs/06-architecture.md` § Search index recovery.
+
 **Data:** The `String` field describes the corruption detected.
 
 **AI action:**
 1. Run `reindex` to rebuild the search index from scratch. This is safe — the index is derived from the `.md` source files.
-2. If `reindex` also fails, delete the index file at `.brainmap/index.db` and reopen the workspace (it will be recreated).
+2. If `reindex` also fails, close the workspace, delete `.brainmap/index.db-wal`, `.brainmap/index.db-shm` and `.brainmap/index.db` (the sidecars first, so a new database is not created next to a stale WAL), and reopen the workspace.
 3. Check for disk space issues or filesystem permission problems.
 4. This error should be rare in normal operation — if it recurs, investigate whether concurrent writers are corrupting the database.
 
@@ -303,13 +305,13 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 **AI action:**
 1. Common causes and fixes:
    - **Database is locked:** Another process has the index open. The database uses WAL mode with a 5-second busy timeout, so transient locks should self-resolve. Retry after a brief wait.
-   - **Database disk image is malformed:** The index file is corrupted. Delete `.brainmap/index.db` and reopen the workspace to rebuild.
+   - **Database disk image is malformed:** The index file is corrupted. Reopening the workspace repairs it: open deletes and recreates a corrupt index on its own and logs `search index is corrupt, recreating it`. If the error appears mid-session, close and reopen the workspace.
    - **Table not found / schema mismatch:** The index was created by a different version. Run `reindex` or delete and recreate.
 2. The search index is always rebuildable from the `.md` source files — deleting it is safe.
 3. If errors persist after rebuilding, check disk health and available space.
 4. For the desktop app, the single-writer model (per-slot mutex) prevents concurrent access from the app itself, so lock errors typically indicate external processes accessing the database.
 
-**Example:** Search fails with `SQLITE_ERROR: database disk image is malformed`. Fix: delete `.brainmap/index.db`, close and reopen the workspace.
+**Example:** Search fails with `SQLITE_ERROR: database disk image is malformed`. Fix: close and reopen the workspace; the index is recreated during open. A log line `search index unusable on disk, using an in-memory index for this session` means the file could not be replaced (permissions, disk full, a lock held by another process) and search is running from memory.
 
 ---
 

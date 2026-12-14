@@ -164,6 +164,58 @@ describe("buildTree with workspaceFiles (untracked files)", () => {
   });
 });
 
+describe("buildTree with large or irregular workspaceFiles", () => {
+  function childPaths(tree: ReturnType<typeof buildTree>, folderPath: string): string[] {
+    const parts = folderPath.split("/");
+    let level = tree;
+    let node;
+    for (let i = 0; i < parts.length; i++) {
+      const fullPath = parts.slice(0, i + 1).join("/");
+      node = level.find((n) => n.fullPath === fullPath);
+      if (!node) throw new Error(`folder not found: ${fullPath}`);
+      level = node.children;
+    }
+    return level.map((n) => n.fullPath);
+  }
+
+  it("lists a path once when workspaceFiles repeats it", () => {
+    const tree = buildTree(new Map(), undefined, ["data/run.log", "data/run.log", "top.txt", "top.txt"]);
+    expect(tree.map((n) => n.fullPath)).toEqual(["data", "top.txt"]);
+    expect(childPaths(tree, "data")).toEqual(["data/run.log"]);
+  });
+
+  it("creates every ancestor of a deep file and reuses them for siblings", () => {
+    const tree = buildTree(new Map(), undefined, ["a/b/c/one.csv", "a/b/c/two.csv", "a/b/other.csv"]);
+    expect(tree.map((n) => n.fullPath)).toEqual(["a"]);
+    expect(childPaths(tree, "a")).toEqual(["a/b"]);
+    expect(childPaths(tree, "a/b")).toEqual(["a/b/c", "a/b/other.csv"]);
+    expect(childPaths(tree, "a/b/c")).toEqual(["a/b/c/one.csv", "a/b/c/two.csv"]);
+  });
+
+  it("does not add a file whose path is already a folder", () => {
+    const tree = buildTree(new Map(), new Set(["shared/dir"]), ["shared/dir", "dup", "dup/file.txt", "dup"]);
+    expect(childPaths(tree, "shared")).toEqual(["shared/dir"]);
+    const sharedDir = tree.find((n) => n.fullPath === "shared")!.children[0];
+    expect(sharedDir.isFolder).toBe(true);
+    // "dup" arrives as a file first and as a folder afterwards: both are kept,
+    // and the repeated file entry is not.
+    expect(tree.filter((n) => n.fullPath === "dup")).toHaveLength(2);
+  });
+
+  it("places untracked files next to notes of the same folder", () => {
+    const nodes = new Map<string, NodeDto>([["Concepts/a.md", makeNode("A")]]);
+    const tree = buildTree(nodes, undefined, ["Concepts/a.md", "Concepts/fig.png", "Concepts/sub/x.csv"]);
+    expect(childPaths(tree, "Concepts")).toEqual(["Concepts/sub", "Concepts/a.md", "Concepts/fig.png"]);
+  });
+
+  it("orders folders first and names by locale comparison", () => {
+    const names = ["zeta.txt", "Árvore.txt", "alpha.txt", "Beta.txt", "10.txt", "2.txt"];
+    const tree = buildTree(new Map(), undefined, [...names.map((n) => `d/${n}`), "d/sub/x.txt"]);
+    const expected = [...names].sort((a, b) => a.localeCompare(b)).map((n) => `d/${n}`);
+    expect(childPaths(tree, "d")).toEqual(["d/sub", ...expected]);
+  });
+});
+
 describe("fuzzyFilterTree", () => {
   it("fuzzy-matches note titles and attaches indices", () => {
     const nodes = new Map<string, NodeDto>([

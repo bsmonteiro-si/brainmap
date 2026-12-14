@@ -186,6 +186,42 @@ describe("graphStore", () => {
       expect(files).toContain("c.md");
       expect(files).not.toContain("a.md");
     });
+
+    it("files-changed for already listed files keeps every reference", () => {
+      const nodes = new Map([["a.md", makeNode("a.md")]]);
+      const edges = [makeEdge("a.md", "a.md")];
+      const workspaceFiles = ["a.md", "run.log"];
+      useGraphStore.setState({ nodes, edges, workspaceFiles });
+
+      useGraphStore.getState().applyEvent({
+        type: "files-changed",
+        added_files: ["run.log"],
+        removed_files: [],
+      });
+
+      const state = useGraphStore.getState();
+      expect(state.workspaceFiles).toBe(workspaceFiles);
+      expect(state.nodes).toBe(nodes);
+      expect(state.edges).toBe(edges);
+    });
+
+    it("files-changed with a new file replaces only workspaceFiles", () => {
+      const nodes = new Map([["a.md", makeNode("a.md")]]);
+      const edges = [makeEdge("a.md", "a.md")];
+      const workspaceFiles = ["a.md"];
+      useGraphStore.setState({ nodes, edges, workspaceFiles });
+
+      useGraphStore.getState().applyEvent({
+        type: "files-changed",
+        added_files: ["new.csv"],
+        removed_files: [],
+      });
+
+      const state = useGraphStore.getState();
+      expect(state.workspaceFiles).toEqual(["a.md", "new.csv"]);
+      expect(state.nodes).toBe(nodes);
+      expect(state.edges).toBe(edges);
+    });
   });
 
   describe("reset", () => {

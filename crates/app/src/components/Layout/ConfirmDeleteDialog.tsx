@@ -221,14 +221,29 @@ export function ConfirmDeleteDialog({ target, onConfirm, onCancel }: Props) {
         <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
           {target.isFolder ? (
             (() => {
-              const { workspaceFiles } = useGraphStore.getState();
+              const { workspaceFiles, workspaceSymlinks } = useGraphStore.getState();
               const nodes = useGraphStore.getState().nodes;
               const prefix = target.fullPath + "/";
               const untrackedCount = workspaceFiles.filter(
                 (f) => f.startsWith(prefix) && !nodes.has(f)
               ).length;
               const totalItems = folderNoteCount + untrackedCount;
-              if (totalItems === 0) return <>This empty folder will be removed.</>;
+              // The file list never contains ignored folders, but deleting a
+              // folder removes them too, so the counts above can understate.
+              // A symlinked folder is only unlinked; its target keeps everything.
+              const ignoredNote = workspaceSymlinks.has(target.fullPath) ? null : (
+                <div style={{ marginTop: 8 }}>
+                  Contents of ignored folders (for example .venv or node_modules) are not counted and are deleted too.
+                </div>
+              );
+              if (totalItems === 0) {
+                return (
+                  <>
+                    This folder has no notes or listed files and will be removed.
+                    {ignoredNote}
+                  </>
+                );
+              }
               return (
                 <>
                   This folder contains{" "}
@@ -237,6 +252,7 @@ export function ConfirmDeleteDialog({ target, onConfirm, onCancel }: Props) {
                   {untrackedCount > 0 && <><strong>{untrackedCount}</strong> other file{untrackedCount !== 1 ? "s" : ""}</>}
                   . All will be permanently deleted.
                   {untrackedCount > 0 && " Non-note files cannot be restored after deletion."}
+                  {ignoredNote}
                 </>
               );
             })()

@@ -14,6 +14,34 @@ interface GraphData {
 }
 
 /**
+ * Apply a `files-changed` event to the workspace file list.
+ *
+ * Returns the SAME array when nothing is added or removed. The watcher reports
+ * every modified file in `added`, so most events change nothing, and a new
+ * array identity makes every subscriber rebuild (the file tree walks the whole
+ * list). Callers rely on the identity to skip that work.
+ */
+export function applyFilesChanged(files: string[], added: string[], removed: string[]): string[] {
+  const existing = new Set(files);
+  const removedSet = new Set<string>();
+  for (const f of removed) {
+    if (existing.has(f)) removedSet.add(f);
+  }
+  const toAdd: string[] = [];
+  const addSeen = new Set<string>();
+  for (const f of added) {
+    if (addSeen.has(f)) continue;
+    addSeen.add(f);
+    if (!existing.has(f) || removedSet.has(f)) toAdd.push(f);
+  }
+  if (removedSet.size === 0 && toAdd.length === 0) return files;
+
+  const next = removedSet.size === 0 ? [...files] : files.filter((f) => !removedSet.has(f));
+  for (const f of toAdd) next.push(f);
+  return next;
+}
+
+/**
  * Apply a workspace event to graph data, returning the updated data.
  * Mutates and returns the same Maps/arrays for efficiency.
  */
@@ -98,14 +126,11 @@ export function applyTopologyDiff(state: GraphData, event: WorkspaceEvent): Grap
     }
 
     case "files-changed": {
-      const removedSet = new Set(event.removed_files);
-      let newFiles = workspaceFiles.filter((f) => !removedSet.has(f));
-      for (const f of event.added_files) {
-        if (!newFiles.includes(f)) {
-          newFiles.push(f);
-        }
-      }
-      return { nodes, edges, workspaceFiles: newFiles };
+      return {
+        nodes,
+        edges,
+        workspaceFiles: applyFilesChanged(workspaceFiles, event.added_files, event.removed_files),
+      };
     }
 
     default:

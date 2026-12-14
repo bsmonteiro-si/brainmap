@@ -120,39 +120,48 @@ export function buildTree(nodes: Map<string, NodeDto>, emptyFolders?: Set<string
     }
   }
 
-  // Merge workspace files that aren't already in the graph (non-BrainMap files)
+  // Merge workspace files that aren't already in the graph (non-BrainMap files).
+  // This loop runs once per file in the workspace, so it avoids per-file work
+  // that grows with folder size or path depth.
   if (workspaceFiles) {
+    const addedFiles = new Set<string>();
     for (const filePath of workspaceFiles) {
       if (nodes.has(filePath)) continue;
-      const parts = filePath.split("/");
-      const fileName = parts[parts.length - 1];
+      // A path listed twice, or one that collides with a folder, is added once.
+      if (addedFiles.has(filePath) || folderMap.has(filePath)) continue;
+      addedFiles.add(filePath);
 
-      if (parts.length === 1) {
-        // Check we haven't already added a root node with this path
-        if (!roots.some((r) => r.fullPath === filePath)) {
-          roots.push({
-            name: fileName,
-            fullPath: filePath,
-            title: fileName,
-            isFolder: false,
-            children: [],
-          });
-        }
-      } else {
+      const lastSlash = filePath.lastIndexOf("/");
+      if (lastSlash === -1) {
+        roots.push({
+          name: filePath,
+          fullPath: filePath,
+          title: filePath,
+          isFolder: false,
+          children: [],
+        });
+        continue;
+      }
+
+      const parentPath = filePath.slice(0, lastSlash);
+      // Folders are created top-down, so an existing parent has all its ancestors.
+      let parent = folderMap.get(parentPath);
+      if (!parent) {
+        const parts = filePath.split("/");
         for (let i = 0; i < parts.length - 1; i++) {
           getOrCreateFolder(parts, i);
         }
-        const parentPath = parts.slice(0, parts.length - 1).join("/");
-        const parent = folderMap.get(parentPath);
-        if (parent && !parent.children.some((c) => c.fullPath === filePath)) {
-          parent.children.push({
-            name: fileName,
-            fullPath: filePath,
-            title: fileName,
-            isFolder: false,
-            children: [],
-          });
-        }
+        parent = folderMap.get(parentPath);
+      }
+      if (parent) {
+        const fileName = filePath.slice(lastSlash + 1);
+        parent.children.push({
+          name: fileName,
+          fullPath: filePath,
+          title: fileName,
+          isFolder: false,
+          children: [],
+        });
       }
     }
   }

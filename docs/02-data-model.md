@@ -283,11 +283,26 @@ federation:
     path: "~/brain-map/personal"
 ```
 
+#### `ignore_dirs` and `unignore_dirs`
+
+Both optional. Discovery never descends into a directory whose name is in the effective ignore list, at any depth: its contents are absent from the graph, the search index, the file tree, and file-watcher events. The effective list is the built-in defaults, plus the names in `ignore_dirs`, minus the names in `unignore_dirs` (which wins over both).
+
+```yaml
+ignore_dirs:
+  - target        # also ignore Cargo build output
+unignore_dirs:
+  - venv          # a folder named venv holds notes in this workspace
+```
+
+Built-in defaults: `.git`, `.hg`, `.svn`, `node_modules`, `.venv`, `venv`, `site-packages`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`. Matching is by exact, case-sensitive directory name. An entry that is empty or contains a path separator is skipped, with one warning when the config is loaded. A regular file with a listed name is not affected. The workspace refuses to create, import or move notes, files and folders into an ignored directory. Saving a file that already exists there is allowed.
+
+`brainmap config ignore_dirs` and the MCP `config_get` tool with `key: "ignore_dirs"` print the effective list. An edit to either key takes effect on the next workspace open or refresh. Rationale and rejected alternatives: `docs/decisions/008-ignored-directories.md`.
+
 ### Schema Versioning
 
 The `version` field in `config.yaml` tracks the workspace schema version. Rules:
 
-- **Forward-compatible** — unknown fields in frontmatter and config are preserved and ignored. A v1 tool reading a file with v2 fields will not break.
+- **Forward-compatible** — unknown fields in frontmatter are preserved and ignored. Unknown keys in `config.yaml` are ignored on read but are not preserved when the tool rewrites the file, so a binary older than a config key (for example `ignore_dirs` or `unignore_dirs`) drops that key the next time it saves the config.
 - **Breaking changes** — any change that alters the meaning of existing fields or removes required fields bumps the version number and requires a migration script shipped with the release.
 - **Migration** — the CLI provides a `migrate` command that transforms workspace files from version N to version N+1. Migration is explicit and never automatic.
 
@@ -308,7 +323,7 @@ The index (`index.db`) provides fast search, backlink lookups, and graph travers
 
 - **Incremental on file change** — when a file is created, modified, or deleted, only that file's index entries are updated. The system uses file modification timestamps to detect changes.
 - **Full rebuild on `reindex`** — the `reindex` operation drops and rebuilds the entire index from the file system. Use this after bulk file operations outside BrainMap (e.g., git pull, manual file edits).
-- **Startup check** — on startup, the system compares file modification timestamps against the index and incrementally updates stale entries.
+- **Rebuild on open** — every workspace open rebuilds the whole index from the parsed notes. The index file therefore holds nothing that is not derived from the `.md` files. A corrupt `index.db` is deleted and recreated on open, and if the file cannot be used at all the session runs on an in-memory index (`Index::open_rebuilt`).
 - **Cache invalidation** — the `cache/` directory holds derived artifacts (graph layout, thumbnails). Cache entries are invalidated when their source index entries change.
 
 ## Federated Workspaces

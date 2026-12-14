@@ -65,6 +65,8 @@ $ brainmap config name "Causal ML Research"
 Updated name → "Causal ML Research"
 ```
 
+Readable keys: `name`, `version`, `note_types`, `edge_types`, `federation`, `ignore_dirs`, `unignore_dirs`. `brainmap config ignore_dirs` prints the effective list of ignored directory names (built-in defaults, plus the `ignore_dirs` entries of `config.yaml`, minus the `unignore_dirs` entries; see `docs/02-data-model.md` § `ignore_dirs` and `unignore_dirs`), not the stored key. `brainmap config unignore_dirs` prints the stored key. Only `name` can be set from the CLI; edit `config.yaml` to change the other two.
+
 #### `brainmap federation add <name> <path>`
 
 Add a federated workspace.
@@ -481,7 +483,7 @@ All commands return exit code `0` on success and a non-zero code on failure. Whe
 | `INVALID_DEPTH` | `neighbors`, `path`, `subgraph` with depth <= 0 or depth > max (default 10) | Exit 1. Message: `Depth must be between 1 and <max>` |
 | `WORKSPACE_EXISTS` | `init` on a directory that is already a BrainMap workspace | Exit 1. Message: `Directory is already a BrainMap workspace: <path>` |
 | `INVALID_WORKSPACE` | `federation add` pointing to a path that does not exist or is not a valid workspace | Exit 1. Message: `Not a valid BrainMap workspace: <path>` |
-| `INDEX_CORRUPT` | Any command when `.brainmap/index.db` is corrupted or missing | Automatic reindex is attempted. If reindex fails, exit 1. Message: `Index is corrupt or missing. Attempted reindex failed: <reason>` |
+| `INDEX_CORRUPT` | Any command when the search index cannot be built at all | A corrupt or missing `.brainmap/index.db` is recreated automatically on open, and if the file cannot be used the command runs on an in-memory index. Exit 1 only when the in-memory rebuild also fails. |
 | `MOVE_TARGET_EXISTS` | `node move` when the target path already exists | Exit 1. Message: `Target path already exists: <new-path>` |
 
 ## Concurrency

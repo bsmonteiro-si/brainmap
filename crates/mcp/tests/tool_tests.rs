@@ -307,6 +307,53 @@ fn test_config_get() {
 }
 
 #[test]
+fn test_config_get_ignore_dirs_returns_effective_list() {
+    let dir = setup_workspace();
+    let config_path = dir.path().join(".brainmap/config.yaml");
+    let mut yaml = std::fs::read_to_string(&config_path).unwrap();
+    yaml.push_str("ignore_dirs:\n- target\nunignore_dirs:\n- venv\n");
+    std::fs::write(&config_path, yaml).unwrap();
+    let mcp = make_mcp(&dir);
+
+    let result = call(&mcp, "config_get", serde_json::json!({"key": "ignore_dirs"}));
+
+    assert_eq!(result["success"], true);
+    let names: Vec<&str> = result["data"]["ignore_dirs"]
+        .as_array()
+        .expect("ignore_dirs should be an array")
+        .iter()
+        .map(|v| v.as_str().expect("entries should be strings"))
+        .collect();
+    assert!(names.contains(&"node_modules"));
+    assert!(names.contains(&"target"));
+    assert!(!names.contains(&"venv"));
+
+    let stored = call(&mcp, "config_get", serde_json::json!({"key": "unignore_dirs"}));
+    assert_eq!(stored["success"], true);
+    assert_eq!(stored["data"]["unignore_dirs"], serde_json::json!(["venv"]));
+}
+
+#[test]
+fn test_node_create_inside_ignored_directory_is_rejected() {
+    let dir = setup_workspace();
+    let mcp = make_mcp(&dir);
+
+    let result = call(&mcp, "node_create", serde_json::json!({
+        "path": "proj/node_modules/Note.md",
+        "title": "Hidden",
+        "type": "concept"
+    }));
+
+    assert_eq!(result["success"], false);
+    assert_eq!(result["error"]["code"], "INVALID_ARGUMENT");
+    assert!(result["error"]["message"]
+        .as_str()
+        .expect("error message should be a string")
+        .contains("proj/node_modules/Note.md"));
+    assert!(!dir.path().join("proj").exists());
+}
+
+#[test]
 fn test_unknown_tool() {
     let dir = setup_workspace();
     let mcp = make_mcp(&dir);

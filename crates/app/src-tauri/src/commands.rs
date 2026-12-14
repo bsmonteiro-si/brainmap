@@ -48,6 +48,7 @@ pub async fn open_workspace(
     let (workspace, info) = handlers::handle_open_workspace(&canonical)?;
     info!(name = %info.name, root = %info.root, nodes = info.node_count, edges = info.edge_count, "workspace opened");
     let root = workspace.root.clone();
+    let ignore = workspace.config.dir_ignore();
 
     // Insert the new slot (atomic check-and-insert via return value).
     let slot = WorkspaceSlot {
@@ -62,7 +63,7 @@ pub async fn open_workspace(
     state.set_active_root(Some(canonical.clone()));
 
     // Start a new watcher for this workspace.
-    let debouncer = watcher::start_watcher(app, canonical.clone(), &root);
+    let debouncer = watcher::start_watcher(app, canonical.clone(), &root, &ignore);
     state.set_watcher(canonical, debouncer);
 
     Ok(info)
@@ -308,8 +309,13 @@ pub fn move_note(
     let old_abs = state.with_slot(&root, |slot| {
         handlers::validate_relative_path(&slot.workspace.root, &old_path)
     })?;
+    // Refuse an ignored destination here, before any expected write is
+    // registered: a registration left behind by a rejected move would make the
+    // watcher drop the next external change to that path.
     let new_abs = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &new_path)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &new_path)?;
+        handlers::reject_ignored_path(&slot.workspace, &new_path, false)?;
+        Ok(abs)
     })?;
     state.register_expected_write(&root, old_abs);
     state.register_expected_write(&root, new_abs);
@@ -340,8 +346,11 @@ pub fn move_folder(
     let old_dir_abs = state.with_slot(&root, |slot| {
         handlers::validate_relative_path(&slot.workspace.root, &old_folder)
     })?;
+    // As in `move_note`: reject before registering expected writes.
     let new_dir_abs = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &new_folder)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &new_folder)?;
+        handlers::reject_ignored_path(&slot.workspace, &new_folder, true)?;
+        Ok(abs)
     })?;
 
     // Register expected writes for all notes under the old folder
@@ -539,7 +548,12 @@ pub fn delete_folder(
         let mut files = Vec::new();
         let folder_abs = slot.workspace.root.join(&path);
         if folder_abs.is_dir() {
-            handlers::collect_folder_files(&slot.workspace.root, &folder_abs, &mut files);
+            handlers::collect_folder_files(
+                &slot.workspace.root,
+                &folder_abs,
+                &slot.workspace.config.dir_ignore(),
+                &mut files,
+            );
         }
         Ok(files)
     })?;
@@ -649,6 +663,7 @@ pub fn create_folder(state: State<'_, AppState>, path: String) -> Result<(), Str
         if p.is_absolute() {
             return Err("Folder path must be relative".to_string());
         }
+        handlers::reject_ignored_path(ws, &path, true)?;
         // Normalize ".." components without requiring the directory to exist yet,
         // then verify the result stays within the workspace root.
         let normalized =
@@ -681,8 +696,11 @@ pub fn create_plain_file(
     body: Option<String>,
 ) -> Result<String, String> {
     let root = state.resolve_root(None)?;
+    // Reject before registering the expected write (see `move_note`).
     let abs_path = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &path)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &path)?;
+        handlers::reject_ignored_path(&slot.workspace, &path, false)?;
+        Ok(abs)
     })?;
     state.register_expected_write(&root, abs_path);
     let result = state.with_slot(&root, |slot| {
@@ -737,8 +755,11 @@ pub fn move_plain_file(
     let old_abs = state.with_slot(&root, |slot| {
         handlers::validate_relative_path(&slot.workspace.root, &old_path)
     })?;
+    // As in `move_note`: reject before registering expected writes.
     let new_abs = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &new_path)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &new_path)?;
+        handlers::reject_ignored_path(&slot.workspace, &new_path, false)?;
+        Ok(abs)
     })?;
     state.register_expected_write(&root, old_abs);
     state.register_expected_write(&root, new_abs);
@@ -796,8 +817,14 @@ pub fn write_plain_file(
     body: String,
 ) -> Result<(), String> {
     let root = state.resolve_root(None)?;
+    // Reject before registering the expected write (see `move_note`). Saving
+    // a file that already exists inside an ignored folder is allowed.
     let abs_path = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &path)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &path)?;
+        if !abs.exists() {
+            handlers::reject_ignored_path(&slot.workspace, &path, false)?;
+        }
+        Ok(abs)
     })?;
     debug!(path = %path, abs_path = %abs_path.display(), "write_plain_file: registering expected write");
     state.register_expected_write(&root, abs_path);
@@ -957,6 +984,9 @@ pub fn open_in_default_app(path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn duplicate_note(state: State<'_, AppState>, path: String) -> Result<NoteDetailDto, String> {
     state.with_active_mut(|ws| {
+        // The copy is a sibling of the original; refuse before writing it,
+        // because `add_file` below would refuse after.
+        handlers::reject_ignored_path(ws, &path, false)?;
         // Read original note content
         let abs = ws.root.join(&path);
         let content =

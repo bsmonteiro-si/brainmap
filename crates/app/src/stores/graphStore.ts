@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { EdgeDto, NodeDto, WorkspaceEvent } from "../api/types";
 import { getAPI } from "../api/bridge";
-import { applyTopologyDiff } from "./graphDiff";
+import { applyFilesChanged, applyTopologyDiff } from "./graphDiff";
 import { log } from "../utils/logger";
 
 interface GraphState {
@@ -104,6 +104,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   applyEvent: (event: WorkspaceEvent) => {
     const { nodes, edges, workspaceFiles } = get();
+    if (event.type === "files-changed") {
+      // Touch only `workspaceFiles`, and only when its content changes: `nodes`
+      // and `edges` keep their identity so the graph and the file tree do not
+      // recompute for every file written on disk.
+      const next = applyFilesChanged(workspaceFiles, event.added_files, event.removed_files);
+      if (next !== workspaceFiles) set({ workspaceFiles: next });
+      return;
+    }
     // Use fresh copies so applyTopologyDiff doesn't mutate live store state
     const result = applyTopologyDiff(
       { nodes: new Map(nodes), edges: [...edges], workspaceFiles: [...workspaceFiles] },
