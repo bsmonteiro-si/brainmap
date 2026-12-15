@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { File, FileText, Globe, FileCode, Braces, Image, Music, Film, Archive, Terminal, Database, Lock, GitBranch, ScrollText, Table, Paintbrush, FileSliders } from "lucide-react";
+import { File, FileText, Globe, FileCode, Braces, Image, Music, Film, Archive, Terminal, Database, Lock, GitBranch, ScrollText, Table, Paintbrush, FileSliders, Sigma } from "lucide-react";
 import { getIconForType, getExtensionIcon } from "./fileTreeIcons";
+import { isLatexSource } from "../../utils/fileExtensions";
 import { NOTE_TYPE_COLORS } from "../GraphView/graphStyles";
 
 describe("getIconForType", () => {
@@ -56,6 +57,27 @@ describe("getExtensionIcon", () => {
     expect(getExtensionIcon("secrets.env").icon).toBe(Lock);
     expect(getExtensionIcon("output.log").icon).toBe(ScrollText);
     expect(getExtensionIcon("notes.txt").icon).toBe(FileText);
+  });
+
+  it("gives LaTeX documents, packages and classes their own icon", () => {
+    for (const name of ["main.tex", "MAIN.TEX", "book/style.sty", "thesis.cls"]) {
+      expect(getExtensionIcon(name).icon, name).toBe(Sigma);
+    }
+    const latexColor = getExtensionIcon("main.tex").color;
+    expect(latexColor).toBe(getExtensionIcon("style.sty").color);
+    expect(new Set([latexColor, getExtensionIcon("a.canvas").color, getExtensionIcon("a.pdf").color, getExtensionIcon("a.go").color]).size).toBe(4);
+  });
+
+  it("gives the LaTeX icon to exactly the files the editor treats as LaTeX", () => {
+    for (const name of ["a.tex", "a.sty", "a.cls", "A.TEX", "a.bib", "a.tex.bak", ".tex", "a.txt", "a.md"]) {
+      expect(getExtensionIcon(name).icon === Sigma, name).toBe(isLatexSource(name));
+    }
+  });
+
+  it("leaves bibliography and build files of LaTeX on the fallback icon", () => {
+    for (const name of ["refs.bib", "main.aux", "main.fls", "main.toc"]) {
+      expect(getExtensionIcon(name).icon, name).toBe(File);
+    }
   });
 
   it("returns correct icons for dotfiles", () => {
