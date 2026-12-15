@@ -34,3 +34,6 @@
 - [`check.sh` skips the Tauri crate's tests](check-sh-skips-tauri-crate-tests.md) — only `cargo check` runs there; 175 tests and the ts-rs export never run, clippy fails on HEAD (tooling, tech debt)
 - [`CreateNoteDialog.test.tsx` mocks its stores by hand](create-note-dialog-test-hand-written-mocks.md) — hand-written store objects, mock-call assertions only; rewrite on real stores (frontend, tech debt)
 - ["New Canvas" and "New Drawing" overwrite an existing file](new-canvas-and-drawing-overwrite-existing-files.md) — the dialog writes with `writePlainFile`, no existence check; typing an existing name empties that file (frontend, data loss, unverified)
+- [LaTeX editor follow-ups](latex-editor-follow-ups.md) — stages 2 and 3 of the editor support, then symbol folding, SyncTeX, `.bib`, cross-file labels, spell check (frontend, feature)
+- [Opening a CRLF file calls `onChange` at mount](crlf-file-marked-dirty-on-open.md) — content sync replaces the normalized document, the file shows as dirty and would be saved with LF (editor, bug, unverified)
+- [Fold key chords may collide with history navigation](fold-keys-may-collide-with-history-navigation.md) — `App.tsx` handles Cmd+`[`/`]` without checking Alt or Shift (editor, unverified)

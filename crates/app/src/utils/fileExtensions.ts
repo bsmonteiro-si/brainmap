@@ -16,3 +16,8 @@ export function isTexFile(path: string): boolean {
 /** Characters "Build PDF" refuses in a root file name. Keep in sync with
  * tex_build.rs::UNSUPPORTED_NAME_CHARS. */
 export const TEX_UNSUPPORTED_NAME_CHARS = ["`", "$", "%", "~", '"', "\\"];
+
+/** LaTeX sources the editor highlights: documents, packages and classes. */
+export function isLatexSource(path: string): boolean {
+  return /[^/]\.(tex|sty|cls)$/i.test(path);
+}

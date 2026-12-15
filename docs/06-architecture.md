@@ -613,3 +613,64 @@ Implemented and tested on macOS. The code has `cfg` branches for Windows (`latex
 ### Maintenance
 
 Update this section when the latexmk flags, the search directories, the root or engine rules, the file-name rule, the error codes, the order in which a failure message is chosen, the timeout, or the cleanup rule change. Error codes are duplicated in `crates/app/src/api/errors.ts` (`TEX_BUILD_IN_PROGRESS_TAG`), the `.tex` extension check in `utils/fileExtensions.ts` (`isTexFile`), and the refused file-name characters in the same file (`TEX_UNSUPPORTED_NAME_CHARS`, used by the create dialog); keep them in sync with `tex_build.rs` and `handlers::has_tex_extension`. The tests in `tex_build.rs` under `mod real` run the installed latexmk and skip themselves when TeX is absent, so a change to flags or environment must be run on a machine that has TeX.
+
+## LaTeX editor support
+
+A `.tex`, `.sty` or `.cls` file opens in the raw editor (`MarkdownEditor` with `raw`), which adds `latexSupport(...)` from `components/Editor/cmLatex.ts` for these files and nothing else. The feature set follows what the TeXiFy plugin shows in IntelliJ. It is delivered in three stages: reading (done), typing, checking and navigating; see `.claude/reviews/archive/latex-editor-support-plan.md` and `.claude/todo/latex-editor-follow-ups.md`.
+
+### Modules
+
+| File | Role |
+|---|---|
+| `latexScan.ts` | `scanLatex(text): LatexDoc`, the structure of the document: environments, structural problems, sections, labels, references, citations, inputs, macros, styled ranges, math ranges, opaque ranges. Pure, no CodeMirror. |
+| `cmLatexLanguage.ts` | The tokenizer (`StreamParser`) behind the syntax colors. |
+| `cmLatexState.ts` | `latexDocField`, the `StateField<LatexDoc>`, and `latexDocOf(state)`. |
+| `cmLatex.ts` | `latexSupport(opts)`, the single entry point. |
+| `cmLatexFold.ts`, `cmLatexStyledText.ts` | One feature each: a pure function with the logic and a thin extension around it. |
+| `TexEditorActions.tsx` | "Build PDF" and the outline in the header of a `.tex` file. |
+| `latexFixtures.ts` | Documents shared by the tests. Not imported by the app. |
+
+### One scan, many readers
+
+`latexDocField` holds the result of `scanLatex` and is recomputed only when the document changes. Every feature reads it through `latexDocOf(state)`. No feature scans the text itself, and nothing recomputes while the user is not editing: the outline reads the field when its dropdown opens.
+
+The scan is one linear pass. It keeps a brace stack and an environment stack that are independent of each other, and it captures command arguments without looking ahead (a command arms a capture, the next `{` takes it), so unbalanced input costs the same as balanced input. A document longer than `LATEX_SCAN_MAX_CHARS` (1,000,000 characters) is not scanned: it gets `EMPTY_LATEX_DOC`, and the colors and bracket matching still work. The log records it when such a file is opened; a document that grows past the limit while open loses the structural features without a log line. Measured in the app's WebView on 2026-12-15: 618,121 characters of a real book chapter in under 1 ms; 975,000 characters of dense markup (a command, math, a label, a reference and a comment on every line) in 15 ms; 400,000 characters of the same in 6 ms.
+
+### Rules the scanner and the tokenizer share
+
+Change `latexScan.ts` and `cmLatexLanguage.ts` together; `cmLatexLanguage.test.ts` checks that they agree on the fixtures.
+
+- A comment runs from an unescaped `%` to the end of the line.
+- The verbatim environments (`VERBATIM_ENVIRONMENTS`: `verbatim`, `Verbatim`, `lstlisting`, `minted`, `comment`, `filecontents`, `luacode` and relatives) are opaque up to their literal `\end{name}`; one that is never closed is opaque to the end and is an unclosed `\begin`.
+- `\verb` is opaque up to its delimiter on the same line; blanks may come before the delimiter. The first brace argument of `\url`, `\path`, `\nolinkurl` and `\href` is opaque: a `%` or `$` in it is text. So is the code of `\lstinline` and `\mintinline`, in braces or between two copies of another character (`\lstinline|x|`; a closing brace, a percent sign or a backslash is never that character). An opaque argument ends at a blank line or after 2,000 characters if its brace never closes.
+- Nothing after `\end{document}` is read.
+- A `*` belongs to a command only for the starred forms the features know (sectioning, reference, citation and definition commands, `\verb`).
+- A paragraph ends at a blank line, and a line that holds only spaces or tabs is a blank line. (CodeMirror calls a tokenizer's `blankLine` for a zero-length line only, so the tokenizer checks for a line of blanks itself.)
+- Math opened by `$`, `$$`, `\(` or `\[` ends at the end of the paragraph if it was not closed, and each delimiter closes only what it opened. Inside math, the argument of `\text` and its relatives is text, and a `$` in it does not end the math. A math environment ends at its `\end`, or when the `\end` of an environment around it closes it.
+- No command waits for its argument across a paragraph, across other text, or past a closing brace.
+- `\begin` and `\end` inside a definition (the groups of `\newcommand`, `\newenvironment`, the xparse definers and their relatives, the body of a `\def`) are a macro's text: they are not matched against the document's environments and do not switch the tokenizer to math or verbatim.
+- Scanner only: a sectioning command is a section when a title group follows it, the title holds no macro parameter, it is not inside a definition, and it is not inside an argument group opened in the same paragraph. A group is an argument when it follows a command or another group on the same line; a group that starts a line or follows text is a plain group. That keeps `\titleformat{\section}{...}` out, keeps `{\let\clearpage\relax \chapter{Intro}}` in, and keeps the sections below a brace that is still open from an earlier paragraph while the user types. A definition body that is never closed still hides the sections after it.
+- Scanner only: a name argument longer than 500 characters is ignored and a title is cut at 300, which keeps the scan linear when such arguments are nested.
+
+### Why the tokenizer is written here
+
+CodeMirror's legacy `stex` mode emits error tokens for valid LaTeX (a period or an accented letter in math, `\\` in display math), and 16 of the app's 24 code themes color them. It also colors nothing inside math environments and reads `%` in `\url{}` as a comment. The `codemirror-lang-latex` package needs newer `@codemirror/view` and `@codemirror/state` than the app has. The tokenizer here never emits an error token: what it does not know is plain text.
+
+### Features, stage 1
+
+- Colors come from `buildCodeHighlight(resolveCodeTheme(codeTheme, isDark))`, the same style as markdown code blocks.
+- `bracketMatching()` for braces and brackets. A bracket without a partner gets no alarm color, since a half-open interval such as `[0, 1)` is ordinary LaTeX.
+- The language declares `%` as its line comment, so CodeMirror's comment toggle (Cmd+/) works on LaTeX.
+- Folding (`latexFoldRange`), computed from the start of the line only, because CodeMirror passes a line block that spans the hidden lines once a line is folded: a line with the `\begin` of a matched environment hides its body; else a section line hides up to the next section of the same or a higher level, the `\end` of the environment the section sits in, or `\end{document}`; else the `\documentclass` line hides the preamble. Trailing blank lines stay out of a fold.
+- Styled text (`styledTextRanges`): mark decorations on the visible ranges only. The classes change weight, slant, decoration or family and never size or spacing (the `.cm-line` rule).
+- The language's own data sets the brackets that auto-close to `( [ {`, without the backtick the raw editor adds for other files, because a backtick opens a LaTeX quote. The language is installed at high precedence so that this holds wherever `latexSupport` sits in the editor's extension list.
+- `latexSupport` puts the class `cm-latex` on the editor element. Every LaTeX rule in `App.css` is scoped to it, so folds in markdown notes keep their look.
+
+### Maintenance
+
+- A new feature reads `latexDocOf(state)`. If it needs something the scan does not record, add it to `LatexDoc` and to the scan; do not scan again.
+- Keep `latexSupport`'s options free of values that change while a file is open, and add no dependency to the effect in `MarkdownEditor.tsx` that creates the editor: each change recreates the editor and drops fold state.
+- Never add an error or invalid token to the tokenizer.
+- After changing the scanner, run it over a body of real documents and look at the problems it reports; a false error on a valid document is the costly failure. Update the measured times above when the scan changes shape. `latexScan.property.test.ts` holds timing tests for inputs that once took quadratic time (nested references, `\end` with no `\begin`, `\verb` delimiters that never close); add one for any new construct that looks ahead or walks a stack.
+- Tests of the tokenizer must drive it as CodeMirror does. The helper in `cmLatexLanguage.test.ts` calls `blankLine` for a zero-length line only, and two tests go through the real `latexLanguage` and its parse tree.
+- Update this section when a stage lands, when a shared rule changes, or when the size limit moves.

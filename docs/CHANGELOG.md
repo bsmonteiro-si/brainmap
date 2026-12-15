@@ -2,6 +2,19 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## LaTeX: Editor Support, Stage 1 (Reading)
+
+`.tex` files used to open as plain uncolored text. Modeled on what the TeXiFy plugin shows in IntelliJ, in three stages; this is the first.
+
+- Syntax highlighting for `.tex`, `.sty` and `.cls`: commands, braces, comments, math (also inside `equation`, `align` and the other math environments), and the names in `\begin{}`, `\label{}`, `\ref{}`, `\cite{}`, `\usepackage{}`. Colors come from the code theme chosen in Settings. Verbatim content, `\verb`, the argument of `\url{}` and everything after `\end{document}` are shown as inert text.
+- The arguments of `\textbf`, `\textit`, `\emph`, `\underline` and `\texttt` and the titles of sections are shown bold, italic, underlined or monospaced.
+- The matching brace of the one next to the cursor is highlighted.
+- Environments, sections and the preamble fold, from a fold gutter or with the fold keys. Cmd+/ toggles `%` comments.
+- The header of a `.tex` file has a "Build PDF" button and an outline of its sections.
+- The tokenizer is the app's own (`cmLatexLanguage.ts`). CodeMirror's ready-made LaTeX mode marks valid LaTeX as errors under most code themes.
+- Checked against 458 local `.tex` files: no false structural problem, and under 1 ms to scan the largest (618,000 characters) in the app's WebView.
+- Design: `docs/06-architecture.md` § LaTeX editor support.
+
 ## LaTeX: Build PDF from the Files Panel
 
 - "New LaTeX at Root" and "New LaTeX Here" in the Files panel context menu create a `.tex` file, next to the items for notes, drawings and canvases. The file starts as a complete `article` document with a title, so "Build PDF" works on it at once. An existing file is never overwritten, and a name that could not be built (a backtick, `$`, `%`, `~`, `"`, a backslash, a control character, a leading dot) is rejected in the dialog. Creating a second root document in a folder makes "Build PDF" on the section files there fail with a message that lists the candidates, because it looks for exactly one; a `% !TEX root` comment in the section file settles it.

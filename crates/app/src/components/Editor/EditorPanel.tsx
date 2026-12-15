@@ -14,6 +14,8 @@ import { ImageViewer } from "./ImageViewer";
 import { VideoViewer } from "./VideoViewer";
 import { CsvViewer } from "./CsvViewer";
 import { DocumentOutline } from "./DocumentOutline";
+import { TexEditorActions } from "./TexEditorActions";
+import { isTexFile } from "../../utils/fileExtensions";
 import { PlainFileErrorPlaceholder } from "./PlainFileErrorPlaceholder";
 import { getNodeColor } from "../GraphView/graphStyles";
 import type { EditorView } from "@codemirror/view";
@@ -205,6 +207,9 @@ export function EditorPanel() {
                   </>
                 )}
               </div>
+              {isTexFile(activePlainFile.path) && (
+                <TexEditorActions key={activePlainFile.path} path={activePlainFile.path} getView={() => editorViewRef.current} />
+              )}
               <button
                 className={`editor-line-numbers-btn${showLineNumbers ? " editor-line-numbers-btn--active" : ""}`}
                 onClick={toggleLineNumbers}

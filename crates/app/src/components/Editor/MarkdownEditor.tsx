@@ -29,6 +29,8 @@ import { headingFoldService } from "./cmHeadingFold";
 import { mermaidDecorations, clearMermaidCache } from "./cmMermaidDecorations";
 import { imageDecorations, clearImageCache } from "./cmImageDecorations";
 import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
+import { latexSupport } from "./cmLatex";
+import { isLatexSource } from "../../utils/fileExtensions";
 
 const ACCENT = "#4a9eff";
 const ACCENT_DARK = "#5aaeFF";
@@ -172,6 +174,13 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
       if (wsRoot) {
         extensions.push(editorContextMenu(wsRoot.replace(/\/$/, "") + "/" + notePath, findTableRange, formatTableInView));
       }
+    }
+
+    if (raw && isLatexSource(notePath)) {
+      // Its own language data and key bindings come with it; nothing else here
+      // changes for LaTeX. Do not add values that change over time to its
+      // options: each one recreates the editor and drops fold state.
+      extensions.push(latexSupport({ isDark, codeTheme }));
     }
 
     if (readOnly) {

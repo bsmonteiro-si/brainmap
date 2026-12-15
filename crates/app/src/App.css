@@ -2216,6 +2216,66 @@ body {
   background: rgba(74, 158, 255, 0.45);
 }
 
+/* ── LaTeX editor support ─────────────────────────────────────
+   Scoped to editors that carry the cm-latex class (cmLatex.ts), so folds in
+   markdown notes keep CodeMirror's default look. The cm-latex-* marks change
+   font weight, slant, decoration and family only: a size or spacing change
+   inside a line breaks mouse hit-testing. */
+.editor-body .cm-editor.cm-latex .cm-latex-bold,
+.editor-body .cm-editor.cm-latex .cm-latex-section-title {
+  font-weight: 700;
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-italic {
+  font-style: italic;
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-underline {
+  text-decoration: underline;
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-mono {
+  font-family: ui-monospace, "Menlo", "Monaco", "Consolas", monospace;
+}
+
+.editor-body .cm-editor.cm-latex .cm-foldGutter .cm-gutterElement {
+  color: var(--text-muted);
+  padding: 0 3px;
+}
+
+/* Only rows that have a fold marker react to the pointer. */
+.editor-body .cm-editor.cm-latex .cm-foldGutter .cm-gutterElement span {
+  cursor: pointer;
+}
+
+.editor-body .cm-editor.cm-latex .cm-foldGutter .cm-gutterElement span:hover {
+  color: var(--text-primary);
+}
+
+/* --text-secondary on --bg-tertiary keeps the dots readable in every theme;
+   the border is mixed from the text color because --border-color equals
+   --bg-tertiary in some themes. */
+.editor-body .cm-editor.cm-latex .cm-foldPlaceholder {
+  background: var(--bg-tertiary);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 45%, transparent);
+  border-radius: 3px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+}
+
+/* 30% of the accent is the lowest mix that reads on both the light and the
+   dark editor background. Focused only, as in CodeMirror's own theme. */
+.editor-body .cm-editor.cm-latex.cm-focused .cm-matchingBracket {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* No alarm color for a bracket without a partner: a half-open interval such
+   as [0, 1) is ordinary LaTeX. */
+.editor-body .cm-editor.cm-latex.cm-focused .cm-nonmatchingBracket {
+  background: transparent;
+}
+
 /* ── CodeMirror autocomplete popup ───────────────────────────── */
 .editor-body .cm-editor .cm-tooltip-autocomplete {
   background: var(--bg-secondary);
