@@ -22,6 +22,8 @@
   - For write operations: call `state.register_expected_write(&root, abs_path)` before mutation to suppress file watcher re-processing
   - For mutations: call `emit_topology_event(...)` after the mutation if graph topology changed
 
+A command that can run for more than a moment (an external process, a large scan) must be `pub async fn`, do the slow part inside `tauri::async_runtime::spawn_blocking`, and hold no workspace slot lock while it runs: take what it needs from the workspace first, release the lock, then start the work. `build_tex_pdf` is the reference (`docs/06-architecture.md` § LaTeX builds).
+
 #### 4. Register in Tauri builder
 
 - [ ] Add to `generate_handler!` — `crates/app/src-tauri/src/lib.rs` (line ~25). Add `commands::your_command` to the macro invocation.

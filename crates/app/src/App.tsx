@@ -25,6 +25,7 @@ import { CreateFolderDialog } from "./components/Layout/CreateFolderDialog";
 import { MoveToDialog } from "./components/Layout/MoveToDialog";
 import { SettingsModal } from "./components/Settings/SettingsModal";
 import { UndoToast } from "./components/Layout/UndoToast";
+import { TexBuildIndicator } from "./components/Layout/TexBuildIndicator";
 import { UnsavedChangesDialog } from "./components/Layout/UnsavedChangesDialog";
 
 import "./App.css";
@@ -449,6 +450,7 @@ function App() {
       {unsavedChangesDialogOpen && <UnsavedChangesDialog />}
       <MoveToDialog />
       <UndoToast />
+      <TexBuildIndicator />
     </div>
   );
 }

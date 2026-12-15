@@ -36,3 +36,19 @@ export function extractCsvFileErrorMessage(err: unknown): string {
   const prefix = `${CSV_FILE_TOO_LARGE_TAG}: `;
   return raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
 }
+
+/** Prefix of the error `build_tex_pdf` returns when the same root document is
+ * already being built. Kept in sync with
+ * `crates/app/src-tauri/src/tex_build.rs::TEX_BUILD_IN_PROGRESS`.
+ */
+export const TEX_BUILD_IN_PROGRESS_TAG = "TEX_BUILD_IN_PROGRESS";
+
+/** Split a backend error of the form `SOME_CODE: message` into its parts.
+ * A string without such a prefix comes back whole with `code: null`; a TeX
+ * message like `main.tex:3: Undefined control sequence.` is not a code.
+ */
+export function splitTaggedError(err: unknown): { code: string | null; message: string } {
+  const raw = errorMessage(err);
+  const match = /^([A-Z][A-Z0-9_]+): ([\s\S]*)$/.exec(raw);
+  return match ? { code: match[1], message: match[2] } : { code: null, message: raw };
+}

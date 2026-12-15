@@ -13,6 +13,7 @@ export type { PlainFileDto as PlainFileDetail } from "./generated";
 export type { PdfMetaDto as PdfFileMeta } from "./generated";
 export type { NodeSummaryDto as NodeSummary } from "./generated";
 export type { ImportResultDto, ImportFailureDto } from "./generated";
+export type { TexBuildResultDto } from "./generated";
 
 export interface HighlightRect {
   x: number;
@@ -64,6 +65,7 @@ import type {
   PlainFileDto,
   PdfMetaDto,
   ImportResultDto,
+  TexBuildResultDto,
 } from "./generated";
 
 export interface BrainMapAPI {
@@ -125,6 +127,10 @@ export interface BrainMapAPI {
   moveFolder(oldFolder: string, newFolder: string): Promise<{ new_folder: string; moved_notes: [string, string][]; rewritten_paths: string[] }>;
   revealInFileManager(absolutePath: string): Promise<void>;
   openInDefaultApp(absolutePath: string): Promise<void>;
+  /** Compiles a workspace-relative `.tex` file (or the root document it belongs
+   * to) to PDF. `root` is the workspace root the path belongs to; without it
+   * the backend uses the workspace that is active when the call arrives. */
+  buildTexPdf(path: string, root?: string): Promise<TexBuildResultDto>;
   duplicateNote(path: string): Promise<NoteDetailDto>;
   importFiles(sourcePaths: string[], targetDir: string): Promise<ImportResultDto>;
   onEvent(callback: (event: WorkspaceEvent) => void): () => void;

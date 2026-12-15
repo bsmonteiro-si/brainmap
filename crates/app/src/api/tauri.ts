@@ -14,6 +14,7 @@ import type {
   SearchResult,
   StatsDto,
   Subgraph,
+  TexBuildResultDto,
   WorkspaceEvent,
   WorkspaceInfo,
 } from "./types";
@@ -193,6 +194,10 @@ export class TauriBridge implements BrainMapAPI {
 
   async openInDefaultApp(absolutePath: string): Promise<void> {
     return invoke("open_in_default_app", { path: absolutePath });
+  }
+
+  async buildTexPdf(path: string, root?: string): Promise<TexBuildResultDto> {
+    return invoke<TexBuildResultDto>("build_tex_pdf", { path, root: root ?? null });
   }
 
   async duplicateNote(path: string): Promise<NoteDetail> {

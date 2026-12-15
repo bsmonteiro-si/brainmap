@@ -11,6 +11,7 @@ import type {
   SearchResult,
   StatsDto,
   Subgraph,
+  TexBuildResultDto,
   WorkspaceEvent,
   WorkspaceInfo,
 } from "../types";
@@ -395,6 +396,17 @@ export class MockBridge implements BrainMapAPI {
 
   async openInDefaultApp(_absolutePath: string): Promise<void> {
     // No-op in mock
+  }
+
+  async buildTexPdf(path: string, _root?: string): Promise<TexBuildResultDto> {
+    await mockDelay("default");
+    const pdfPath = path.replace(/\.tex$/i, ".pdf");
+    return {
+      pdf_path: pdfPath,
+      pdf_absolute_path: `/mock/workspace/${pdfPath}`,
+      engine: "pdflatex",
+      duration_ms: 1200,
+    };
   }
 
   async duplicateNote(path: string): Promise<NoteDetail> {

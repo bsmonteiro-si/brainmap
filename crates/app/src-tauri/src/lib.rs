@@ -4,11 +4,13 @@ pub mod dock_menu;
 pub mod dto;
 pub mod handlers;
 pub mod state;
+pub mod tex_build;
 pub mod watcher;
 
 use brainmap_core::logging::{init_logging, LogConfig};
 use state::AppState;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+use tauri::Manager;
 
 pub fn run() {
     let log_dir = std::env::var("BRAINMAP_LOG_DIR")
@@ -147,10 +149,18 @@ pub fn run() {
             commands::import_files,
             commands::reveal_in_file_manager,
             commands::open_in_default_app,
+            commands::build_tex_pdf,
             commands::duplicate_note,
             commands::write_log,
             commands::update_dock_menu,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running BrainMap");
+        .build(tauri::generate_context!())
+        .expect("error while running BrainMap")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // A build left running would outlive the app with nothing to
+                // enforce its timeout.
+                app.state::<AppState>().tex_builds().kill_all();
+            }
+        });
 }

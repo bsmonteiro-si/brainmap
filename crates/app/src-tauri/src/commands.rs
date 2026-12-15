@@ -7,6 +7,7 @@ use brainmap_core::model::{Direction, RelativePath};
 use crate::dto::*;
 use crate::handlers;
 use crate::state::{canonicalize_root, AppState, WorkspaceSlot};
+use crate::tex_build;
 use crate::watcher::{
     self, edge_to_payload, emit_files_changed_event, emit_topology_event, node_to_payload,
 };
@@ -979,6 +980,33 @@ pub fn open_in_default_app(path: String) -> Result<(), String> {
             .map_err(|e| format!("Failed to open file: {}", e))?;
     }
     Ok(())
+}
+
+/// Compiles a `.tex` file to PDF with the local `latexmk`. The slot lock is
+/// held only while the build is planned; latexmk runs on a blocking thread.
+/// `root` names the workspace `path` belongs to: the frontend saves the file
+/// first, and the active workspace can change while that save is awaited.
+#[tauri::command]
+pub async fn build_tex_pdf(
+    state: State<'_, AppState>,
+    path: String,
+    root: Option<String>,
+) -> Result<TexBuildResultDto, String> {
+    let root = state.resolve_root(root.as_deref().map(canonicalize_root).as_deref())?;
+    let plan = state.with_slot(&root, |slot| {
+        handlers::handle_plan_tex_build(&slot.workspace, &path)
+    })?;
+    let registry = state.tex_builds();
+    tauri::async_runtime::spawn_blocking(move || {
+        tex_build::build_pdf(
+            &registry,
+            &plan,
+            tex_build::TexToolchain::discover(),
+            tex_build::BUILD_TIMEOUT,
+        )
+    })
+    .await
+    .map_err(|e| format!("{}: build task failed: {e}", tex_build::TEX_BUILD_FAILED))?
 }
 
 #[tauri::command]

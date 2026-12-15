@@ -2,6 +2,20 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## LaTeX: Build PDF from the Files Panel
+
+- Right-clicking a `.tex` file in the Files panel offers "Build PDF". The app compiles the document with the locally installed `latexmk` and opens the PDF in the system's default application. When the build ends, a toast shows the engine and the time taken, or the first TeX error with its file and line.
+- The build runs in the folder of the root document, so the PDF and the auxiliary files (`.aux`, `.log`, `.fls`, `.fdb_latexmk`, `.toc`) are written beside it and later builds are incremental.
+- The root document is the file itself when it has `\documentclass`. A section file builds the only sibling `.tex` file that has one, or the file named by a `% !TEX root = ../main.tex` comment.
+- The engine is `pdflatex` unless the root says otherwise: a `% !TEX program = lualatex` comment, or a preamble that uses `\directlua`, `luaotfload`, `fontspec` and similar packages (LuaLaTeX), or `xeCJK` (XeLaTeX).
+- latexmk is looked up on `PATH` and in `/Library/TeX/texbin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/texbin` and `/usr/bin`, because a macOS app started from Finder does not see the shell `PATH`. It runs with `-norc`: no `latexmkrc` is read.
+- A build is stopped after 10 minutes, and when the app quits. In both cases the unfinished PDF and the auxiliary files it was writing are removed, because a truncated `.aux` fails every later build.
+- A root file whose name contains a backtick, `$`, `%`, `~`, `"` or a backslash is refused. latexmk passes the name to a shell, and a backtick in it would run a command.
+- An unsaved `.tex`, `.bib`, `.sty` or `.cls` file in the editor is saved before the build starts.
+- While a build runs, an indicator in the bottom-right corner names the document (`TexBuildIndicator`, `texBuildStore`). It is app-wide and survives segment switches.
+- Toasts can now have their own lifetime (`showAppToast` in `undoStore.ts`); existing toasts keep three seconds. A failed build's toast stays for ten.
+- New command `build_tex_pdf`, new module `crates/app/src-tauri/src/tex_build.rs`. Design and error codes: `docs/06-architecture.md` § LaTeX builds.
+
 ## Large Workspaces: Ignored Directories, Batched File Events, Self-Healing Index
 
 Measured on a 140,169-file workspace (21 GB, about 300 notes) that froze the app and, with a corrupt `index.db`, no longer opened at all.

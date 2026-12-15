@@ -350,6 +350,21 @@ pub type ImageMetaDto = PdfMetaDto;
 /// Type alias for clarity — video resolution returns the same shape as PDF.
 pub type VideoMetaDto = PdfMetaDto;
 
+// ── LaTeX build DTO ──────────────────────────────────────────────
+
+/// Result of `build_tex_pdf`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/api/generated/")]
+pub struct TexBuildResultDto {
+    /// PDF path relative to the workspace root.
+    pub pdf_path: String,
+    pub pdf_absolute_path: String,
+    /// `pdflatex`, `xelatex` or `lualatex`.
+    pub engine: String,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
 // ── PDF Highlight DTOs ───────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -494,6 +509,7 @@ mod tests {
         MoveFolderResultDto::export_all().expect("MoveFolderResultDto");
         PlainFileDto::export_all().expect("PlainFileDto");
         PdfMetaDto::export_all().expect("PdfMetaDto");
+        TexBuildResultDto::export_all().expect("TexBuildResultDto");
         ImportResultDto::export_all().expect("ImportResultDto");
         ImportFailureDto::export_all().expect("ImportFailureDto");
     }

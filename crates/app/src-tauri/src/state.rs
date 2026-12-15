@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use brainmap_core::workspace::Workspace;
 
+use crate::tex_build::TexBuildRegistry;
+
 /// Per-workspace state: the workspace itself and its expected-writes set.
 pub struct WorkspaceSlot {
     pub workspace: Workspace,
@@ -27,6 +29,8 @@ pub struct AppState {
     /// Per-workspace file watchers. Dropping a debouncer stops its watcher.
     watchers:
         Arc<Mutex<HashMap<String, notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>>>>,
+    /// LaTeX builds in progress, across all workspaces.
+    tex_builds: TexBuildRegistry,
 }
 
 impl AppState {
@@ -35,7 +39,13 @@ impl AppState {
             slots: Arc::new(RwLock::new(HashMap::new())),
             active_root: Arc::new(Mutex::new(None)),
             watchers: Arc::new(Mutex::new(HashMap::new())),
+            tex_builds: TexBuildRegistry::default(),
         }
+    }
+
+    /// A handle to the registry of running LaTeX builds.
+    pub fn tex_builds(&self) -> TexBuildRegistry {
+        self.tex_builds.clone()
     }
 
     // ── Slot access ─────────────────────────────────────────────────────

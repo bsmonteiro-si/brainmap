@@ -6,6 +6,7 @@ use brainmap_core::workspace::Workspace;
 use tracing::{info, warn};
 
 use crate::dto::*;
+use crate::tex_build::{self, TexBuildPlan};
 
 /// Maximum plain-file size (bytes) that `handle_read_plain_file` will load into a
 /// `PlainFileDto` for IPC transfer. Files above this threshold freeze the renderer
@@ -821,6 +822,164 @@ pub fn handle_write_raw_note(
         .reload_file(path)
         .map_err(|e| format!("File saved but parse failed: {}", e))?;
     Ok(diff)
+}
+
+fn has_tex_extension(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tex"))
+}
+
+/// `abs` relative to the workspace root, with `/` separators.
+fn workspace_relative(root: &std::path::Path, abs: &std::path::Path) -> Result<String, String> {
+    let rel = abs
+        .strip_prefix(root)
+        .map_err(|_| "Path escapes workspace root".to_string())?;
+    Ok(rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/"))
+}
+
+/// Most `.tex` files opened when looking for the root document beside a file
+/// that has no `\documentclass`.
+const TEX_SIBLING_SCAN_LIMIT: usize = 200;
+
+/// Bounds on what an error message quotes; it is shown in a toast.
+const TEX_MESSAGE_CANDIDATES: usize = 5;
+const TEX_MESSAGE_VALUE_CHARS: usize = 120;
+
+/// `.tex` files beside `file` that contain `\documentclass`, sorted. `None`
+/// when the directory holds more `.tex` files than the scan opens: an answer
+/// from part of them could name the wrong root.
+fn sibling_tex_roots(file: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
+    let Some(entries) = file.parent().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return Some(Vec::new());
+    };
+    let siblings: Vec<std::path::PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| p != file && has_tex_extension(p) && p.is_file())
+        .take(TEX_SIBLING_SCAN_LIMIT + 1)
+        .collect();
+    if siblings.len() > TEX_SIBLING_SCAN_LIMIT {
+        return None;
+    }
+    let mut roots: Vec<std::path::PathBuf> = siblings
+        .into_iter()
+        .filter(|p| tex_build::read_source(p).is_ok_and(|c| tex_build::has_documentclass(&c)))
+        .collect();
+    roots.sort();
+    Some(roots)
+}
+
+/// The target of a `% !TEX root = <target>` comment found in `path`.
+fn tex_root_from_comment(
+    ws: &Workspace,
+    path: &str,
+    target: &str,
+) -> Result<std::path::PathBuf, String> {
+    let invalid = |reason: &str| {
+        let shown: String = target.chars().take(TEX_MESSAGE_VALUE_CHARS).collect();
+        format!(
+            "{}: \"% !TEX root = {}\" in {} {}",
+            tex_build::TEX_ROOT_INVALID,
+            shown,
+            path,
+            reason
+        )
+    };
+    let clicked_dir = std::path::Path::new(path)
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    let target_rel = clicked_dir.join(target);
+    let target_abs = validate_relative_path(&ws.root, &target_rel.to_string_lossy())
+        .map_err(|_| invalid("points outside the workspace"))?;
+    if !has_tex_extension(&target_abs) {
+        return Err(invalid("is not a .tex file"));
+    }
+    if !target_abs.is_file() {
+        return Err(invalid("points to a file that does not exist"));
+    }
+    Ok(target_abs)
+}
+
+/// The only `.tex` file beside `abs` that has `\documentclass`.
+fn tex_root_from_siblings(path: &str, abs: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let not_root = |found: String| {
+        format!(
+            "{}: {} has no \\documentclass and {}. Build the main file, or add \"% !TEX root = main.tex\" at the top of this one.",
+            tex_build::TEX_NOT_ROOT,
+            path,
+            found
+        )
+    };
+    let Some(mut candidates) = sibling_tex_roots(abs) else {
+        return Err(not_root(format!(
+            "its folder has more than {TEX_SIBLING_SCAN_LIMIT} .tex files, too many to search for the one that has"
+        )));
+    };
+    match candidates.len() {
+        1 => Ok(candidates.remove(0)),
+        0 => Err(not_root("no file beside it has one".to_string())),
+        count => {
+            let mut names: Vec<String> = candidates
+                .iter()
+                .take(TEX_MESSAGE_CANDIDATES)
+                .filter_map(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
+            if count > TEX_MESSAGE_CANDIDATES {
+                names.push(format!("and {} more", count - TEX_MESSAGE_CANDIDATES));
+            }
+            Err(not_root(format!(
+                "several files beside it have one ({})",
+                names.join(", ")
+            )))
+        }
+    }
+}
+
+/// Decides what "Build PDF" on `path` compiles: the root document and the
+/// engine. The root is, in order, the target of a `% !TEX root` comment, the
+/// file itself when it has `\documentclass`, or the only sibling `.tex` file
+/// that has one. Runs nothing.
+pub fn handle_plan_tex_build(ws: &Workspace, path: &str) -> Result<TexBuildPlan, String> {
+    let abs = validate_relative_path(&ws.root, path)?;
+    if !has_tex_extension(&abs) {
+        return Err(format!("Not a .tex file: {}", path));
+    }
+    if !abs.is_file() {
+        return Err(format!("File not found: {}", path));
+    }
+    let content =
+        tex_build::read_source(&abs).map_err(|e| format!("Failed to read file: {}", e))?;
+
+    let root_abs = if let Some(target) = tex_build::magic_root(&content) {
+        tex_root_from_comment(ws, path, &target)?
+    } else if tex_build::has_documentclass(&content) {
+        abs.clone()
+    } else {
+        tex_root_from_siblings(path, &abs)?
+    };
+
+    let root_rel = workspace_relative(&ws.root, &root_abs)?;
+    tex_build::check_root_name(&root_abs)?;
+    // The build writes the PDF and its auxiliary files beside the root.
+    reject_ignored_path(ws, &root_rel, false)?;
+    let engine = if root_abs == abs {
+        tex_build::detect_engine(&content)
+    } else {
+        let root_content = tex_build::read_source(&root_abs)
+            .map_err(|e| format!("Failed to read {}: {}", root_rel, e))?;
+        tex_build::detect_engine(&root_content)
+    };
+    Ok(TexBuildPlan {
+        root_rel,
+        root_abs,
+        engine,
+    })
 }
 
 /// Validate that a relative path stays within the workspace root.
@@ -2598,5 +2757,271 @@ Body.
         assert!(reject_ignored_path(&ws, "proj/node_modules", true).is_err());
         assert!(reject_ignored_path(&ws, "proj/node_modules", false).is_ok());
         assert!(reject_ignored_path(&ws, "proj/src", true).is_ok());
+    }
+
+    // ── LaTeX build planning ──────────────────────────────────────────────
+
+    const TEX_ROOT_DOC: &str = "\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n";
+    const TEX_SECTION: &str = "\\section{One}\nText.\n";
+
+    fn workspace_with_tex(files: &[(&str, &str)]) -> (TempDir, Workspace) {
+        let dir = TempDir::new().unwrap();
+        Workspace::open_or_init(dir.path()).unwrap();
+        for (rel, content) in files {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let ws = Workspace::open(dir.path()).unwrap();
+        (dir, ws)
+    }
+
+    #[test]
+    fn plan_tex_build_uses_a_file_with_documentclass_as_its_own_root() {
+        let (_dir, ws) = workspace_with_tex(&[(
+            "book/main.tex",
+            "\\documentclass{article}\n\\usepackage{fontspec}\n\\begin{document}\n\\end{document}\n",
+        )]);
+
+        let plan = handle_plan_tex_build(&ws, "book/main.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "book/main.tex");
+        assert_eq!(plan.root_abs, ws.root.join("book/main.tex"));
+        assert_eq!(plan.engine, tex_build::TexEngine::LuaLatex);
+    }
+
+    #[test]
+    fn plan_tex_build_follows_a_root_comment_into_the_parent_folder() {
+        let (_dir, ws) = workspace_with_tex(&[
+            (
+                "book/main.tex",
+                "% !TEX program = xelatex\n\\documentclass{article}\n",
+            ),
+            ("book/other.tex", TEX_ROOT_DOC),
+            (
+                "book/sections/one.tex",
+                "% !TEX root = ../main.tex\n\\section{One}\n",
+            ),
+        ]);
+
+        let plan = handle_plan_tex_build(&ws, "book/sections/one.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "book/main.tex");
+        assert_eq!(plan.engine, tex_build::TexEngine::XeLatex);
+    }
+
+    #[test]
+    fn plan_tex_build_accepts_a_self_referencing_root_comment_without_documentclass() {
+        let (_dir, ws) = workspace_with_tex(&[(
+            "main.tex",
+            "% !TEX root = main.tex\n\\input{preamble}\n\\begin{document}\n\\end{document}\n",
+        )]);
+
+        let plan = handle_plan_tex_build(&ws, "main.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "main.tex");
+    }
+
+    #[test]
+    fn plan_tex_build_builds_the_only_sibling_root_for_a_section_file() {
+        let (_dir, ws) = workspace_with_tex(&[
+            ("tex/main.tex", "\\documentclass{article}\n\\directlua{}\n"),
+            ("tex/01-intro.tex", TEX_SECTION),
+            ("tex/02-method.tex", TEX_SECTION),
+            ("tex/notes.txt", "\\documentclass{article}"),
+        ]);
+
+        let plan = handle_plan_tex_build(&ws, "tex/01-intro.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "tex/main.tex");
+        assert_eq!(plan.engine, tex_build::TexEngine::LuaLatex);
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_a_section_file_with_several_sibling_roots() {
+        let (_dir, ws) = workspace_with_tex(&[
+            ("tex/b.tex", TEX_ROOT_DOC),
+            ("tex/a.tex", TEX_ROOT_DOC),
+            ("tex/section.tex", TEX_SECTION),
+        ]);
+
+        let err = handle_plan_tex_build(&ws, "tex/section.tex").unwrap_err();
+
+        assert!(err.starts_with("TEX_NOT_ROOT: "), "{err}");
+        assert!(err.contains("(a.tex, b.tex)"), "{err}");
+    }
+
+    #[test]
+    fn plan_tex_build_names_at_most_five_candidate_roots() {
+        let mut files: Vec<(String, &str)> = (1..=8)
+            .map(|i| (format!("tex/root{i}.tex"), TEX_ROOT_DOC))
+            .collect();
+        files.push(("tex/section.tex".to_string(), TEX_SECTION));
+        let borrowed: Vec<(&str, &str)> = files.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+        let (_dir, ws) = workspace_with_tex(&borrowed);
+
+        let err = handle_plan_tex_build(&ws, "tex/section.tex").unwrap_err();
+
+        assert!(
+            err.contains("(root1.tex, root2.tex, root3.tex, root4.tex, root5.tex, and 3 more)"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn plan_tex_build_quotes_a_bounded_part_of_an_invalid_root_comment() {
+        let long_target = format!("{}.tex", "x".repeat(2000));
+        let content = format!("% !TEX root = {long_target}\n");
+        let (_dir, ws) = workspace_with_tex(&[("a.tex", content.as_str())]);
+
+        let err = handle_plan_tex_build(&ws, "a.tex").unwrap_err();
+
+        assert!(err.starts_with("TEX_ROOT_INVALID: "), "{err}");
+        assert!(err.len() < 300, "{}", err.len());
+    }
+
+    #[test]
+    fn plan_tex_build_finds_the_root_in_a_folder_crowded_with_other_files() {
+        // Far more entries than the scan opens, so that a cap on directory
+        // entries (instead of on .tex files) would miss the root most of the time.
+        let mut files: Vec<(String, &str)> = (0..1200)
+            .map(|i| (format!("tex/fig{i:04}.png"), "x"))
+            .collect();
+        files.push(("tex/main.tex".to_string(), TEX_ROOT_DOC));
+        files.push(("tex/section.tex".to_string(), TEX_SECTION));
+        let borrowed: Vec<(&str, &str)> = files.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+        let (_dir, ws) = workspace_with_tex(&borrowed);
+
+        let plan = handle_plan_tex_build(&ws, "tex/section.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "tex/main.tex");
+    }
+
+    #[test]
+    fn plan_tex_build_refuses_to_guess_among_too_many_tex_files() {
+        let mut files: Vec<(String, &str)> = (0..=200)
+            .map(|i| (format!("tex/part{i:03}.tex"), TEX_SECTION))
+            .collect();
+        files.push(("tex/main.tex".to_string(), TEX_ROOT_DOC));
+        let borrowed: Vec<(&str, &str)> = files.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+        let (_dir, ws) = workspace_with_tex(&borrowed);
+
+        let err = handle_plan_tex_build(&ws, "tex/part000.tex").unwrap_err();
+
+        assert!(err.starts_with("TEX_NOT_ROOT: "), "{err}");
+        assert!(err.contains("more than 200 .tex files"), "{err}");
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_a_root_name_latexmk_cannot_be_given() {
+        let (_dir, ws) = workspace_with_tex(&[
+            ("a`touch PWNED`.tex", TEX_ROOT_DOC),
+            ("cost $5.tex", TEX_ROOT_DOC),
+            ("sub/section.tex", "% !TEX root = ../a`touch PWNED`.tex\n"),
+        ]);
+
+        for path in ["a`touch PWNED`.tex", "cost $5.tex", "sub/section.tex"] {
+            let err = handle_plan_tex_build(&ws, path).unwrap_err();
+            assert!(err.starts_with("TEX_ROOT_INVALID: "), "{path}: {err}");
+            assert!(err.contains("latexmk cannot handle"), "{path}: {err}");
+        }
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_a_section_file_with_no_root_beside_it() {
+        let (_dir, ws) =
+            workspace_with_tex(&[("main.tex", TEX_ROOT_DOC), ("tex/section.tex", TEX_SECTION)]);
+
+        let err = handle_plan_tex_build(&ws, "tex/section.tex").unwrap_err();
+
+        assert!(err.starts_with("TEX_NOT_ROOT: "), "{err}");
+        assert!(err.contains("no file beside it has one"), "{err}");
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_invalid_root_comments() {
+        let (dir, ws) = workspace_with_tex(&[
+            ("a/outside.tex", "% !TEX root = ../../elsewhere/main.tex\n"),
+            ("a/absolute.tex", "% !TEX root = /etc/main.tex\n"),
+            ("a/missing.tex", "% !TEX root = nope.tex\n"),
+            ("a/not-tex.tex", "% !TEX root = notes.txt\n"),
+            ("a/to-dir.tex", "% !TEX root = folder.tex\n"),
+            ("a/notes.txt", "x"),
+        ]);
+        std::fs::create_dir(dir.path().join("a/folder.tex")).unwrap();
+
+        for file in ["outside", "absolute", "missing", "not-tex", "to-dir"] {
+            let err = handle_plan_tex_build(&ws, &format!("a/{file}.tex")).unwrap_err();
+            assert!(err.starts_with("TEX_ROOT_INVALID: "), "{file}: {err}");
+        }
+    }
+
+    #[test]
+    fn plan_tex_build_accepts_an_upper_case_extension() {
+        let (_dir, ws) = workspace_with_tex(&[("MAIN.TEX", TEX_ROOT_DOC)]);
+
+        let plan = handle_plan_tex_build(&ws, "MAIN.TEX").unwrap();
+
+        assert_eq!(plan.root_rel, "MAIN.TEX");
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_paths_that_are_not_tex_files_in_the_workspace() {
+        let (dir, ws) = workspace_with_tex(&[("notes.txt", TEX_ROOT_DOC)]);
+        std::fs::create_dir(dir.path().join("x.tex")).unwrap();
+        let outside = TempDir::new().unwrap();
+        std::fs::write(outside.path().join("main.tex"), TEX_ROOT_DOC).unwrap();
+        let absolute = outside
+            .path()
+            .join("main.tex")
+            .to_string_lossy()
+            .into_owned();
+
+        assert!(handle_plan_tex_build(&ws, "notes.txt")
+            .unwrap_err()
+            .contains("Not a .tex file"));
+        assert!(handle_plan_tex_build(&ws, "missing.tex")
+            .unwrap_err()
+            .contains("File not found"));
+        assert!(handle_plan_tex_build(&ws, "x.tex")
+            .unwrap_err()
+            .contains("File not found"));
+        assert!(handle_plan_tex_build(&ws, "../main.tex")
+            .unwrap_err()
+            .contains("escapes workspace root"));
+        assert!(handle_plan_tex_build(&ws, &absolute)
+            .unwrap_err()
+            .contains("must be relative"));
+    }
+
+    #[test]
+    fn plan_tex_build_rejects_a_root_inside_an_ignored_directory() {
+        let (_dir, ws) = workspace_with_tex(&[
+            ("node_modules/pkg/main.tex", TEX_ROOT_DOC),
+            (
+                "doc/section.tex",
+                "% !TEX root = ../node_modules/pkg/main.tex\n",
+            ),
+        ]);
+
+        let direct = handle_plan_tex_build(&ws, "node_modules/pkg/main.tex");
+        let through_comment = handle_plan_tex_build(&ws, "doc/section.tex");
+
+        assert!(direct.unwrap_err().contains("ignored folder"));
+        assert!(through_comment.unwrap_err().contains("ignored folder"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_tex_build_resolves_a_root_comment_through_a_symlinked_directory() {
+        let (dir, ws) = workspace_with_tex(&[("section.tex", "% !TEX root = linked/main.tex\n")]);
+        let target = TempDir::new().unwrap();
+        std::fs::write(target.path().join("main.tex"), TEX_ROOT_DOC).unwrap();
+        std::os::unix::fs::symlink(target.path(), dir.path().join("linked")).unwrap();
+
+        let plan = handle_plan_tex_build(&ws, "section.tex").unwrap();
+
+        assert_eq!(plan.root_rel, "linked/main.tex");
+        assert_eq!(plan.root_abs, ws.root.join("linked/main.tex"));
     }
 }

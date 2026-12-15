@@ -232,7 +232,8 @@ export function fuzzyFilterTree(nodes: TreeNode[], query: string): TreeNode[] {
 // ── Context Menu ─────────────────────────────────────────────────────────────
 
 const MENU_WIDTH = 200;
-import { IMAGE_EXTS, VIDEO_EXTS } from "../../utils/fileExtensions";
+import { IMAGE_EXTS, VIDEO_EXTS, isTexFile } from "../../utils/fileExtensions";
+import { buildTexPdf } from "../../utils/texBuild";
 
 interface ContextMenuState {
   x: number;
@@ -240,7 +241,8 @@ interface ContextMenuState {
   node: TreeNode | null; // null = right-clicked on empty area (root context)
 }
 
-function ContextMenu({
+// Exported for tests.
+export function ContextMenu({
   state,
   onClose,
   onDelete,
@@ -415,6 +417,12 @@ function ContextMenu({
     }
   };
 
+  const handleBuildPdf = () => {
+    if (!state.node) return;
+    onClose();
+    void buildTexPdf(state.node.fullPath);
+  };
+
   const handleConvertToNote = async () => {
     if (!state.node) return;
     onClose();
@@ -575,6 +583,11 @@ function ContextMenu({
               }}
             >
               Open in Own Panel
+            </div>
+          )}
+          {isTexFile(state.node!.fullPath) && (
+            <div className="context-menu-item" onClick={handleBuildPdf}>
+              Build PDF
             </div>
           )}
           <div className="context-menu-item" onClick={handleRename}>

@@ -23,6 +23,7 @@ export type { SearchParams } from "./SearchParams";
 export type { SearchResultDto } from "./SearchResultDto";
 export type { StatsDto } from "./StatsDto";
 export type { SubgraphDto } from "./SubgraphDto";
+export type { TexBuildResultDto } from "./TexBuildResultDto";
 export type { TypedLinkDto } from "./TypedLinkDto";
 export type { UpdateNoteParams } from "./UpdateNoteParams";
 export type { WorkspaceInfoDto } from "./WorkspaceInfoDto";

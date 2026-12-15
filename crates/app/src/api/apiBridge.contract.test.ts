@@ -449,6 +449,23 @@ describe("TauriBridge contract tests", () => {
         path: "/absolute/path/to/file.pdf",
       });
     });
+
+    it("buildTexPdf sends the workspace root when given one", async () => {
+      await bridge.buildTexPdf("book/main.tex", "/ws");
+      expect(mockInvoke).toHaveBeenCalledWith("build_tex_pdf", { path: "book/main.tex", root: "/ws" });
+    });
+
+    it("buildTexPdf maps to build_tex_pdf with path param and returns the result", async () => {
+      const result = {
+        pdf_path: "book/main.pdf",
+        pdf_absolute_path: "/ws/book/main.pdf",
+        engine: "lualatex",
+        duration_ms: 4200,
+      };
+      mockInvoke.mockResolvedValueOnce(result);
+      await expect(bridge.buildTexPdf("book/main.tex")).resolves.toEqual(result);
+      expect(mockInvoke).toHaveBeenCalledWith("build_tex_pdf", { path: "book/main.tex", root: null });
+    });
   });
 
   // ── Import ─────────────────────────────────────────────────────────

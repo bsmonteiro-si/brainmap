@@ -22,6 +22,10 @@ interface UndoState {
   isProcessing: boolean;
   toastMessage: string | null;
   toastKey: number;
+  /** Lifetime of the toast whose `toastKey` equals `key`. Any other toast
+   * lasts the default time, so a writer that only bumps `toastKey` never
+   * inherits a custom lifetime. */
+  toastDuration: { key: number; ms: number } | null;
 
   pushAction: (action: UndoableAction) => void;
   undo: () => Promise<void>;
@@ -164,6 +168,7 @@ export const useUndoStore = create<UndoState>((set, get) => ({
   isProcessing: false,
   toastMessage: null,
   toastKey: 0,
+  toastDuration: null,
 
   pushAction: (action: UndoableAction) => {
     set((state) => ({
@@ -478,3 +483,22 @@ export const useUndoStore = create<UndoState>((set, get) => ({
     }
   },
 }));
+
+export const DEFAULT_TOAST_MS = 3000;
+
+/** How long the toast identified by `toastKey` stays up. */
+export function toastLifetimeMs(state: Pick<UndoState, "toastKey" | "toastDuration">): number {
+  return state.toastDuration?.key === state.toastKey ? state.toastDuration.ms : DEFAULT_TOAST_MS;
+}
+
+/** Show a message in the app toast, for `durationMs` or the default three seconds. */
+export function showAppToast(message: string, opts?: { durationMs?: number }): void {
+  useUndoStore.setState((prev) => {
+    const key = prev.toastKey + 1;
+    return {
+      toastMessage: message,
+      toastKey: key,
+      toastDuration: opts?.durationMs === undefined ? null : { key, ms: opts.durationMs },
+    };
+  });
+}

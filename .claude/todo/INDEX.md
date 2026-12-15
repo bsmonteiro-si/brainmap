@@ -30,3 +30,5 @@
 - [App `Cargo.lock` is not tracked](app-cargo-lock-not-tracked.md) — `.gitignore` ignores it; a fresh resolve picks `tauri` 2.11.6, which does not compile (tooling, bug)
 - [Directory events do not update the file list](directory-events-do-not-update-file-list.md) — a folder moved in, renamed or removed on disk leaves the tree stale until reload (tauri, bug, unverified)
 - [`e2e-app.sh stop` leaves orphans](e2e-app-stop-leaves-orphans.md) — app binary, Vite and the WebView process survive `stop`; next start fails on port 1520 (e2e, bug)
+- [LaTeX build follow-ups](tex-build-follow-ups.md) — aux files clutter the tree, `latexmkrc` ignored, no syntax highlighting, no cancel or output panel, PDF tab not reloaded (tauri, frontend, feature)
+- [`check.sh` skips the Tauri crate's tests](check-sh-skips-tauri-crate-tests.md) — only `cargo check` runs there; 175 tests and the ts-rs export never run, clippy fails on HEAD (tooling, tech debt)

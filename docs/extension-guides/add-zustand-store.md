@@ -27,7 +27,7 @@
 
 ### 2. Follow store conventions
 
-- [ ] Include a `reset()` action — Every workspace-scoped store must have a `reset()` that restores initial state. Called on workspace close.
+- [ ] Include a `reset()` action — Every workspace-scoped store must have a `reset()` that restores initial state. Called on workspace close. A store whose state belongs to the app and not to a workspace (`texBuildStore.ts`: builds keep running across segment switches) has no `reset()`, skips steps 3 and 4, and says so in its header comment.
 - [ ] Separate transient flags — Fields like `isLoading`, `savingInProgress`, `_navigating` are transient and must NOT be captured in snapshots (see step 4).
 - [ ] Use `getAPI()` for backend calls — `import { getAPI } from "../api/bridge"` to get the `BrainMapAPI` instance.
 - [ ] Use the logger — `import { log } from "../utils/logger"` for structured logging: `log.info("stores::yourStore", "action description", { key: value })`.

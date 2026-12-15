@@ -528,8 +528,86 @@ All three skip ignored directories, including a symlink with an ignored name tha
 
 BrainMap treats workspace contents as trusted. When a `.csv`, `.md`, image, or video is opened, the underlying read operation follows symlinks at the OS layer — a symlink that resolves to `/etc/passwd` will be served to the editor. The CSV reader's previous symlink rejection was a hardening for that single endpoint and was removed because it blocked legitimate symlinked-CSV access (the user's "total access" intent). If the user opens a workspace they did not author, any symlink inside is run with the user's filesystem permissions. The workspace-relative path-traversal guard (`validate_relative_path`) remains in place for `..`-escaping inputs supplied through API parameters; symlinks bypass it because the OS resolves them after the path validation step.
 
+"Build PDF" goes one step further than reading: it runs TeX on workspace content, and building a document means trusting it. A document can run a shell command during its own build: latexmk passes names it reads from the document to helper programs through `sh`, so ``\bibliography{a`id>OUT`}`` executes `id` (reproduced with latexmk 4.86a). Nothing in BrainMap can close that route short of not using latexmk. What the build does do is avoid adding routes of its own. It passes no `-shell-escape`, so TeX stays in its restricted shell-escape mode. It passes `-norc`, so a `latexmkrc` in the workspace (Perl code that latexmk would execute) is never read. And it refuses a root file whose name contains a backtick, `$`, `%`, `~`, `"`, a backslash or a control character (`tex_build::check_root_name`): latexmk hands the name to `sh` between double quotes, refuses the other five itself, and accepts a backtick, which the shell would execute. A build runs only when the user chooses "Build PDF". See § LaTeX builds.
+
 ### Known limitations
 
 - **Multi-segment double-delivery**: if two open workspaces both have watches whose canonical targets overlap, a single edit may deliver events to both pipelines.
 - **Runtime-created symlinks**: a symlink created via Finder while the app is running is not detected until the workspace is reloaded. The arrow overlay icon appears only after a full topology reload.
 - **Windows portability**: relative symlinks survive `git clone` on macOS / Linux. On Windows clones without `core.symlinks=true` the symlink materializes as a regular file containing the target text. The walker treats this as a broken symlink (logs a warning) and continues.
+
+## LaTeX builds
+
+"Build PDF" on a `.tex` file in the Files panel compiles it with the locally installed `latexmk` and opens the PDF with `open_in_default_app`. The code is `crates/app/src-tauri/src/tex_build.rs` (engine and root detection, process control, error extraction), `handlers::handle_plan_tex_build` (what to build), the `build_tex_pdf` command, `crates/app/src/utils/texBuild.ts` (save, toasts, opening the PDF), and `stores/texBuildStore.ts` with `components/Layout/TexBuildIndicator.tsx` (the "Building…" indicator).
+
+### Build model
+
+latexmk runs in the directory of the root document with no output or auxiliary directory, so the PDF and the auxiliary files land beside the root file and builds are incremental. The command line is:
+
+```
+latexmk -norc <-pdf | -xelatex | -lualatex> -interaction=nonstopmode -halt-on-error -file-line-error ./<root file name>
+```
+
+- `-norc` means no `latexmkrc` is read, neither the user's nor the project's. An rc file is Perl that latexmk executes, and its settings (`$out_dir`, `$jobname`, `$pdf_mode`, preview modes) would move the PDF, override the engine, or keep the output pipe open after latexmk exits.
+- The `./` prefix keeps a file name that starts with a dash from being read as an option.
+- The environment sets `max_print_line=10000`, `error_line=254` and `half_error_line=238`. TeX otherwise wraps log lines at 79 columns and splits the `file:line: message` lines the error extraction looks for.
+- Standard input is closed and no `-shell-escape` is passed.
+
+latexmk is searched in the entries of `PATH` and then in `/Library/TeX/texbin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/texbin` and `/usr/bin`. A macOS app started from Finder gets `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, which does not include the TeX directory. The child's `PATH` starts with latexmk's own directory, because latexmk calls the engine, `perl` and `biber` by name.
+
+### Root document and engine
+
+`handle_plan_tex_build` resolves the root in this order:
+
+1. A `% !TEX root = <relative path>` comment in the first 4 KB of the clicked file. The target must be an existing `.tex` file inside the workspace. A comment that names the file itself declares it to be the root even without `\documentclass`.
+2. The clicked file, when it has `\documentclass` on a line that is not a comment.
+3. The only `.tex` file in the same directory that has `\documentclass`. This is what makes a section file that is pulled in with `\input` buildable. Several candidates are an error that lists them. A directory with more than 200 other `.tex` files is not searched at all (`TEX_NOT_ROOT`), because an answer from part of them could name the wrong root.
+
+A root inside an ignored directory is rejected with `reject_ignored_path`, since the build writes beside it. A root whose file name latexmk cannot be given safely is rejected with `TEX_ROOT_INVALID` (see § Threat model); `latexmk_command` repeats that check at the point where the name reaches latexmk.
+
+`detect_engine` reads the root file only: a `% !TEX program = <pdflatex | xelatex | lualatex>` comment (`TS-program` is accepted too), then the preamble (`\directlua`, `luaotfload`, `luacode`, `luatexja` select LuaLaTeX; `xeCJK`, `xltxtra`, `xunicode` select XeLaTeX; `fontspec`, `unicode-math`, `polyglossia` alone select LuaLaTeX), then pdfLaTeX. A preamble split over `\input` files needs the comment. Sources are decoded lossily, so a Latin-1 file does not fail the inspection.
+
+### Process control
+
+- `build_tex_pdf` is an `async` command. It plans under the workspace slot lock, releases it, and runs `tex_build::build_pdf` inside `tauri::async_runtime::spawn_blocking`. It takes the workspace root as an optional `root` parameter, which the frontend reads before it saves the editor buffer: the active workspace can change while that save is awaited, and the relative path belongs to the workspace the menu was opened in.
+- A build belongs to the app, not to a workspace. Closing the workspace or switching segments does not stop it, and its result toast appears in whichever segment is active when it ends. The home screen renders neither the toast nor the indicator, so a build that ends with no workspace open shows its result when the next one opens.
+- `TexBuildRegistry` (held by `AppState`) allows one build per root at a time, keyed by canonical path so that two symlink aliases of one file collide. The guard frees the root on drop.
+- The child runs in its own process group. After 10 minutes (`BUILD_TIMEOUT`) the group is killed with `/bin/kill -KILL -- -<pgid>`.
+- `lib.rs` calls `TexBuildRegistry::kill_all` on `RunEvent::Exit`. A build would otherwise keep running after the app has quit, with nothing left to enforce the timeout.
+- After either kill, `clean_after_kill` deletes `<root>.pdf` and `<root>.xdv` if the build wrote to them, runs `latexmk -norc -c`, and deletes the `.aux` files under the root's directory (three levels deep) that were modified since the build started. A build killed mid-run leaves a truncated `.aux`, and every later build then fails with `File ended while scanning use of \@writefile`. It also leaves a PDF fragment where the last good PDF was. The sweep goes by modification time, so it also removes the `.aux` of another document in those directories if that document was being built at the same moment; that build then runs an extra pass.
+- Output is drained by two threads that keep the tail of each stream (between 64 and 128 KB). After the child exits they are waited for at most 2 seconds, so a grandchild that inherited the pipe cannot hang the build.
+
+### Errors
+
+Errors that come from the build itself are `CODE: message` strings, which the frontend splits with `splitTaggedError` (`api/errors.ts`). Errors raised before a build is planned have no code, as in the other handlers: `Not a .tex file`, `File not found`, `Failed to read file`, the path validation messages, the ignored-folder message, and `No workspace open`. The frontend shows both kinds the same way.
+
+| Code | Meaning |
+|---|---|
+| `TEX_ENGINE_NOT_FOUND` | latexmk is in none of the searched directories. |
+| `TEX_NOT_ROOT` | The file has no `\documentclass` and no single root could be found beside it. |
+| `TEX_ROOT_INVALID` | A `% !TEX root` comment points outside the workspace, or to something that is not an existing `.tex` file; or the root's file name has a character latexmk cannot be given. |
+| `TEX_BUILD_IN_PROGRESS` | The same root is already being built. The frontend shows this as information. |
+| `TEX_BUILD_FAILED` | latexmk exited with an error or could not be started. |
+| `TEX_PDF_NOT_FOUND` | latexmk exited with 0 but the PDF is not beside the root. |
+| `TEX_BUILD_TIMEOUT` | The build passed the deadline and was stopped. |
+
+The `TEX_BUILD_FAILED` message is chosen in this order, and truncated to 300 characters:
+
+1. The first error in `<root>.log`: a `file:line: message` line or a line starting with `!`, with the `(package) ...` continuation lines of a package error joined to it. The message then ends with `(see <root>.log)`. The log is read only when it was modified since the build started, so that a log from an earlier run is not reported. The exception is a second build of an unchanged failing document: latexmk does not run TeX again and prints `gave an error in previous invocation of latexmk`, and then the old log is the right one.
+2. The first such line in latexmk's captured output.
+3. latexmk's own diagnosis: the lines under `Collected error summary`, or a `Latexmk:` line containing `Maximum runs` or `Filename`. This covers BibTeX and biber errors and auxiliary files that never stabilize.
+4. A `command not found` or `No such file or directory` line (a missing engine).
+5. The exit code.
+
+### Platform status
+
+Implemented and tested on macOS. The code has `cfg` branches for Windows (`latexmk.exe`, no process group, the timeout kills only the direct child), which have never been compiled or run.
+
+### Alternatives rejected
+
+- A separate auxiliary directory outside the workspace would keep the Files panel clean, but `latexmk -auxdir=<dir>` fails on `\include{sections/one}` because the subdirectory does not exist there (`I can't write on file 'sections/one.aux'`).
+- Honoring `latexmkrc` was rejected for the reasons listed under `-norc`. It could return as an opt-in setting (`.claude/todo/tex-build-follow-ups.md`).
+
+### Maintenance
+
+Update this section when the latexmk flags, the search directories, the root or engine rules, the file-name rule, the error codes, the order in which a failure message is chosen, the timeout, or the cleanup rule change. Error codes are duplicated in `crates/app/src/api/errors.ts` (`TEX_BUILD_IN_PROGRESS_TAG`) and the `.tex` extension check in `utils/fileExtensions.ts` (`isTexFile`); keep them in sync with `tex_build.rs` and `handlers::has_tex_extension`. The tests in `tex_build.rs` under `mod real` run the installed latexmk and skip themselves when TeX is absent, so a change to flags or environment must be run on a machine that has TeX.
