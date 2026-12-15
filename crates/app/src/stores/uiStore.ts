@@ -315,6 +315,10 @@ interface PersistedPrefs {
 
 type CreateNoteMode = "default" | "create-and-link";
 
+/** What the create dialog makes. `canvas`, `excalidraw` and `latex` fix the
+ * extension and the initial content; `file` takes any path with an extension. */
+export type CreateFileKind = "note" | "file" | "canvas" | "excalidraw" | "latex";
+
 interface CreateAndLinkSource {
   notePath: string;
   rel: string;
@@ -346,7 +350,7 @@ interface UIState {
   createNoteInitialPath: string | null;
   createNoteInitialTitle: string | null;
   createNoteMode: CreateNoteMode;
-  createFileKind: "note" | "file" | "canvas" | "excalidraw";
+  createFileKind: CreateFileKind;
   createAndLinkSource: CreateAndLinkSource | null;
   createNoteSaveAsBody: string | null;
   createNoteSaveAsTabId: string | null;

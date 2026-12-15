@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useUIStore } from "../../stores/uiStore";
+import { useUIStore, type CreateFileKind } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useGraphStore } from "../../stores/graphStore";
 import { useEditorStore } from "../../stores/editorStore";
@@ -9,6 +9,8 @@ import { getAPI } from "../../api/bridge";
 import { useUndoStore } from "../../stores/undoStore";
 import { log } from "../../utils/logger";
 import { pickFolder } from "../../api/pickFolder";
+import { isTexFile, TEX_UNSUPPORTED_NAME_CHARS } from "../../utils/fileExtensions";
+import { LATEX_SKELETON } from "../../utils/latexSkeleton";
 
 /** Derive a human-readable title from a file path like "Concepts/My-Note.md" */
 function titleFromPath(path: string): string {
@@ -17,13 +19,37 @@ function titleFromPath(path: string): string {
   return noExt.replace(/[-_]+/g, " ").trim();
 }
 
+/** `path` with `.tex` appended unless it already ends in it. */
+function texPath(path: string): string {
+  return isTexFile(path) ? path : path + ".tex";
+}
+
+/** Why "Build PDF" could never build a LaTeX file at `path`, or null. */
+function latexNameError(path: string): string | null {
+  const name = path.split("/").pop() ?? "";
+  if (name.trim().length === 0) return "Path must end with a file name";
+  // TeX cannot write `.name.aux`, and `..` is not a file name at all.
+  if (name.startsWith(".")) return "A LaTeX file name cannot start with a dot";
+  if (/\p{Cc}/u.test(name)) return "A LaTeX file name cannot contain control characters";
+  const bad = TEX_UNSUPPORTED_NAME_CHARS.find((c) => name.includes(c));
+  return bad ? `A LaTeX file name cannot contain ${bad}` : null;
+}
+
+/** A folder that was tracked as empty is no longer empty once a file is created in it. */
+function forgetEmptyParent(createdPath: string): void {
+  if (!createdPath.includes("/")) return;
+  const parentDir = createdPath.slice(0, createdPath.lastIndexOf("/"));
+  const { emptyFolders, removeEmptyFolder } = useUIStore.getState();
+  if (emptyFolders.has(parentDir)) removeEmptyFolder(parentDir);
+}
+
 export function CreateNoteDialog() {
   const close = useUIStore((s) => s.closeCreateNoteDialog);
   const initialPath = useUIStore((s) => s.createNoteInitialPath);
   const initialTitle = useUIStore((s) => s.createNoteInitialTitle);
   const createNoteMode = useUIStore((s) => s.createNoteMode);
   const fileKind = useUIStore((s) => s.createFileKind);
-  const setFileKind = useCallback((kind: "note" | "file" | "canvas" | "excalidraw") => {
+  const setFileKind = useCallback((kind: CreateFileKind) => {
     useUIStore.setState({ createFileKind: kind });
   }, []);
   const linkSource = useUIStore((s) => s.createAndLinkSource);
@@ -37,8 +63,9 @@ export function CreateNoteDialog() {
   const isNoteMode = fileKind === "note";
   const isCanvasMode = fileKind === "canvas";
   const isExcalidrawMode = fileKind === "excalidraw";
-  const isSpecialFileMode = isCanvasMode || isExcalidrawMode;
-  // Special modes always force note mode; canvas/excalidraw hide the toggle
+  const isLatexMode = fileKind === "latex";
+  const isSpecialFileMode = isCanvasMode || isExcalidrawMode || isLatexMode;
+  // Special modes always force note mode; canvas/excalidraw/latex hide the toggle
   const showModeToggle = !isCreateAndLink && !isSaveAs && !isSpecialFileMode;
 
   const [path, setPath] = useState(initialPath ?? "");
@@ -106,16 +133,19 @@ export function CreateNoteDialog() {
         ? "Path must include a file extension"
         : null
     : null;
-  const pathError = isNoteMode ? notePathError : filePathError;
+  const latexPathError = isLatexMode && pathDirty && path.length > 0 ? latexNameError(path) : null;
+  const pathError = isNoteMode ? notePathError : isLatexMode ? latexPathError : filePathError;
   const titleError = isNoteMode && pathDirty && title.trim().length === 0 && path.length > 0
     ? "Title must not be empty"
     : null;
 
   const isValid = isNoteMode
     ? path.trim().length > 0 && title.trim().length > 0
-    : isSpecialFileMode
-      ? path.trim().length > 0
-      : path.trim().length > 0 && fileHasExtension && !path.endsWith(".md");
+    : isLatexMode
+      ? path.trim().length > 0 && latexNameError(path) === null
+      : isSpecialFileMode
+        ? path.trim().length > 0
+        : path.trim().length > 0 && fileHasExtension && !path.endsWith(".md");
 
   const handleSubmit = useCallback(async () => {
     if (!isValid || isSubmitting) return;
@@ -145,16 +175,7 @@ export function CreateNoteDialog() {
         useGraphStore.getState().selectNode(createdPath);
         useUndoStore.getState().pushAction({ kind: "create-note", path: createdPath });
 
-        // Clean up empty folder tracking — the folder is no longer empty
-        const parentDir = createdPath.includes("/")
-          ? createdPath.slice(0, createdPath.lastIndexOf("/"))
-          : null;
-        if (parentDir) {
-          const { emptyFolders, removeEmptyFolder } = useUIStore.getState();
-          if (emptyFolders.has(parentDir)) {
-            removeEmptyFolder(parentDir);
-          }
-        }
+        forgetEmptyParent(createdPath);
 
         if (isSaveAs && saveAsTabId) {
           useTabStore.getState().closeTab(saveAsTabId);
@@ -191,21 +212,15 @@ export function CreateNoteDialog() {
         await useEditorStore.getState().clearForCustomTab();
         const fileName = finalPath.split("/").pop() ?? finalPath;
         useTabStore.getState().openTab(finalPath, "excalidraw", fileName, null);
+      } else if (isLatexMode) {
+        // createPlainFile, not writePlainFile: an existing document is never overwritten.
+        const createdPath = await api.createPlainFile(texPath(path), LATEX_SKELETON);
+        forgetEmptyParent(createdPath);
+        await useEditorStore.getState().openPlainFile(createdPath);
       } else {
         // Plain file creation path — no graph update, no undo (plain files are not graph-managed)
         const createdPath = await api.createPlainFile(path, body || undefined);
-
-        // Clean up empty folder tracking
-        const parentDir = createdPath.includes("/")
-          ? createdPath.slice(0, createdPath.lastIndexOf("/"))
-          : null;
-        if (parentDir) {
-          const { emptyFolders, removeEmptyFolder } = useUIStore.getState();
-          if (emptyFolders.has(parentDir)) {
-            removeEmptyFolder(parentDir);
-          }
-        }
-
+        forgetEmptyParent(createdPath);
         await useEditorStore.getState().openPlainFile(createdPath);
       }
 
@@ -218,7 +233,9 @@ export function CreateNoteDialog() {
             ? (path.endsWith(".canvas") ? path : path + ".canvas")
             : isExcalidrawMode
               ? (path.endsWith(".excalidraw") ? path : path + ".excalidraw")
-              : path;
+              : isLatexMode
+                ? texPath(path)
+                : path;
         onCreated(createdFilePath);
       }
 
@@ -227,7 +244,7 @@ export function CreateNoteDialog() {
       setError(e instanceof Error ? e.message : String(e));
       setIsSubmitting(false);
     }
-  }, [isValid, isSubmitting, path, title, noteType, tags, body, close, isCreateAndLink, linkSource, isSaveAs, saveAsTabId, isNoteMode, isCanvasMode, isExcalidrawMode]);
+  }, [isValid, isSubmitting, path, title, noteType, tags, body, close, isCreateAndLink, linkSource, isSaveAs, saveAsTabId, isNoteMode, isCanvasMode, isExcalidrawMode, isLatexMode]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -387,9 +404,11 @@ export function CreateNoteDialog() {
         ? "Create Canvas"
         : isExcalidrawMode
           ? "Create Drawing"
-          : isNoteMode
-            ? "Create Note"
-            : "Create File";
+          : isLatexMode
+            ? "Create LaTeX Document"
+            : isNoteMode
+              ? "Create Note"
+              : "Create File";
 
   return (
     <div style={overlayStyle} onClick={handleOverlayClick}>
@@ -425,7 +444,7 @@ export function CreateNoteDialog() {
               style={pathError ? { ...inputErrorStyle, flex: 1 } : { ...inputStyle, flex: 1 }}
               value={path}
               onChange={(e) => handlePathChange(e.target.value)}
-              placeholder={isCanvasMode ? "My Canvas" : isExcalidrawMode ? "My Drawing" : isNoteMode ? "Concepts/My-Note" : "config.json"}
+              placeholder={isCanvasMode ? "My Canvas" : isExcalidrawMode ? "My Drawing" : isLatexMode ? "My Document" : isNoteMode ? "Concepts/My-Note" : "config.json"}
               disabled={isSubmitting}
             />
             <button
@@ -446,6 +465,9 @@ export function CreateNoteDialog() {
           )}
           {isExcalidrawMode && (
             <span style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>.excalidraw extension added automatically</span>
+          )}
+          {isLatexMode && (
+            <span style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>.tex extension added automatically</span>
           )}
         </div>
 

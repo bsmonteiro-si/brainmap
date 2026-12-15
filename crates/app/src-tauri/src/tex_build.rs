@@ -394,7 +394,9 @@ fn kill_process_group(_pgid: u32) {}
 
 /// latexmk runs the engine through `sh` with the file name between double
 /// quotes. It refuses `$ % ~ " \` itself but accepts a backtick, which the
-/// shell would then execute.
+/// shell would then execute. The create dialog refuses the same characters:
+/// keep `TEX_UNSUPPORTED_NAME_CHARS` in `crates/app/src/utils/fileExtensions.ts`
+/// in sync.
 const UNSUPPORTED_NAME_CHARS: &[char] = &['`', '$', '%', '~', '"', '\\'];
 
 /// Refuses a root whose file name latexmk cannot be given safely.

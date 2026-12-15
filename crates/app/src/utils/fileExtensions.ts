@@ -12,3 +12,7 @@ export const TEX_SOURCE_EXTS = [".tex", ".bib", ".sty", ".cls"];
 export function isTexFile(path: string): boolean {
   return /[^/]\.tex$/i.test(path);
 }
+
+/** Characters "Build PDF" refuses in a root file name. Keep in sync with
+ * tex_build.rs::UNSUPPORTED_NAME_CHARS. */
+export const TEX_UNSUPPORTED_NAME_CHARS = ["`", "$", "%", "~", '"', "\\"];

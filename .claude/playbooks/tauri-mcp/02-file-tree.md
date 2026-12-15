@@ -137,6 +137,10 @@ return 'Not found';
 | `Copy Absolute Path` | |
 | `Delete` | Has class `context-menu-item--danger` |
 
-**Folder context menu** adds: `New Note Here`, `New Drawing Here`, `New Canvas Here`, `New Folder Here`, `Import Files Here`, `Focus in Graph`.
+**Folder context menu** adds: `New Note Here`, `New Drawing Here`, `New Canvas Here`, `New LaTeX Here`, `New Subfolder Here`, `Import Files...`, `Focus in Graph`.
+
+**Empty-area context menu** (right-click `.file-tree-content`): `New Note at Root`, `New Drawing at Root`, `New Canvas at Root`, `New LaTeX at Root`, `New Folder at Root`, `Import Files...`.
+
+**`.tex` files** add `Build PDF`.
 
 To click a menu item or dismiss, see `08-helpers.md`.

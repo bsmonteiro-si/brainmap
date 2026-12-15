@@ -32,3 +32,5 @@
 - [`e2e-app.sh stop` leaves orphans](e2e-app-stop-leaves-orphans.md) — app binary, Vite and the WebView process survive `stop`; next start fails on port 1520 (e2e, bug)
 - [LaTeX build follow-ups](tex-build-follow-ups.md) — aux files clutter the tree, `latexmkrc` ignored, no syntax highlighting, no cancel or output panel, PDF tab not reloaded (tauri, frontend, feature)
 - [`check.sh` skips the Tauri crate's tests](check-sh-skips-tauri-crate-tests.md) — only `cargo check` runs there; 175 tests and the ts-rs export never run, clippy fails on HEAD (tooling, tech debt)
+- [`CreateNoteDialog.test.tsx` mocks its stores by hand](create-note-dialog-test-hand-written-mocks.md) — hand-written store objects, mock-call assertions only; rewrite on real stores (frontend, tech debt)
+- ["New Canvas" and "New Drawing" overwrite an existing file](new-canvas-and-drawing-overwrite-existing-files.md) — the dialog writes with `writePlainFile`, no existence check; typing an existing name empties that file (frontend, data loss, unverified)

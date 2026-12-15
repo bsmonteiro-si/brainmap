@@ -4,6 +4,7 @@ Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
 ## LaTeX: Build PDF from the Files Panel
 
+- "New LaTeX at Root" and "New LaTeX Here" in the Files panel context menu create a `.tex` file, next to the items for notes, drawings and canvases. The file starts as a complete `article` document with a title, so "Build PDF" works on it at once. An existing file is never overwritten, and a name that could not be built (a backtick, `$`, `%`, `~`, `"`, a backslash, a control character, a leading dot) is rejected in the dialog. Creating a second root document in a folder makes "Build PDF" on the section files there fail with a message that lists the candidates, because it looks for exactly one; a `% !TEX root` comment in the section file settles it.
 - Right-clicking a `.tex` file in the Files panel offers "Build PDF". The app compiles the document with the locally installed `latexmk` and opens the PDF in the system's default application. When the build ends, a toast shows the engine and the time taken, or the first TeX error with its file and line.
 - The build runs in the folder of the root document, so the PDF and the auxiliary files (`.aux`, `.log`, `.fls`, `.fdb_latexmk`, `.toc`) are written beside it and later builds are incremental.
 - The root document is the file itself when it has `\documentclass`. A section file builds the only sibling `.tex` file that has one, or the file named by a `% !TEX root = ../main.tex` comment.

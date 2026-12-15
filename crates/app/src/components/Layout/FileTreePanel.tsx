@@ -314,20 +314,23 @@ export function ContextMenu({
     useUIStore.getState().openCreateFolderDialog(prefix);
   };
 
-  const handleNewDrawingHere = () => {
+  /** Opens the create dialog for a kind that fixes its own extension, with
+   * the first "Untitled" name that kind has not used in this folder yet. */
+  const openCreateDialogFor = (kind: "excalidraw" | "canvas" | "latex", ext: string) => {
     onClose();
     const prefix = state.node ? folderPrefixFor(state.node) : "";
-    // Generate default name for the placeholder
     const workspaceFiles = useGraphStore.getState().workspaceFiles;
     let name = "Untitled";
-    let counter = 2;
-    while (workspaceFiles.includes(prefix + name + ".excalidraw")) {
-      name = `Untitled-${counter}`;
-      counter++;
+    for (let n = 2; workspaceFiles.includes(prefix + name + ext); n++) {
+      name = `Untitled-${n}`;
     }
     useUIStore.getState().openCreateNoteDialog(prefix + name);
-    useUIStore.setState({ createFileKind: "excalidraw" });
+    useUIStore.setState({ createFileKind: kind });
   };
+
+  const handleNewDrawingHere = () => openCreateDialogFor("excalidraw", ".excalidraw");
+  const handleNewCanvasHere = () => openCreateDialogFor("canvas", ".canvas");
+  const handleNewLatexHere = () => openCreateDialogFor("latex", ".tex");
 
   const handleImportHere = () => {
     onClose();
@@ -335,20 +338,6 @@ export function ContextMenu({
     // Remove trailing slash for the target dir
     const targetDir = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     importFilesViaDialog(targetDir);
-  };
-
-  const handleNewCanvasHere = () => {
-    onClose();
-    const prefix = state.node ? folderPrefixFor(state.node) : "";
-    const workspaceFiles = useGraphStore.getState().workspaceFiles;
-    let name = "Untitled";
-    let counter = 2;
-    while (workspaceFiles.includes(prefix + name + ".canvas")) {
-      name = `Untitled-${counter}`;
-      counter++;
-    }
-    useUIStore.getState().openCreateNoteDialog(prefix + name);
-    useUIStore.setState({ createFileKind: "canvas" });
   };
 
   const handleDelete = () => {
@@ -465,6 +454,9 @@ export function ContextMenu({
           <div className="context-menu-item" onClick={handleNewCanvasHere}>
             New Canvas at Root
           </div>
+          <div className="context-menu-item" onClick={handleNewLatexHere}>
+            New LaTeX at Root
+          </div>
           <div className="context-menu-item" onClick={handleNewFolderHere}>
             New Folder at Root
           </div>
@@ -482,6 +474,9 @@ export function ContextMenu({
           </div>
           <div className="context-menu-item" onClick={handleNewCanvasHere}>
             New Canvas Here
+          </div>
+          <div className="context-menu-item" onClick={handleNewLatexHere}>
+            New LaTeX Here
           </div>
           <div className="context-menu-item" onClick={handleNewFolderHere}>
             New Subfolder Here
