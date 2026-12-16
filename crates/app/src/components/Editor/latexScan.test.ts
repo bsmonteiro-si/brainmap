@@ -165,6 +165,184 @@ describe("scanLatex, comments and verbatim", () => {
   });
 });
 
+describe("scanLatex, verbatim environments the document defines", () => {
+  const CODE = "if (x) { $ \\label{no} %";
+
+  it.each([
+    ["\\lstnewenvironment{code}{\\lstset{language=C}}{}", "code"],
+    ["\\lstnewenvironment{code}[1][]{\\lstset{language=C,#1}}{}", "code"],
+    ["\\DefineVerbatimEnvironment{code}{Verbatim}{frame=single}", "code"],
+    ["\\RecustomVerbatimEnvironment{code}{Verbatim}{}", "code"],
+    ["\\newtcblisting{code}{listing only}", "code"],
+    ["\\newminted{python}{linenos}", "pythoncode"],
+    ["\\newminted[py]{python}{linenos}", "py"],
+  ])("reads nothing inside an environment defined by %s", (definition, name) => {
+    const text = `${definition}\n\\begin{${name}}\n${CODE}\n\\end{${name}}\nafter $y$`;
+    const doc = scanLatex(text);
+
+    expect(doc.problems).toEqual([]);
+    expect(doc.labels).toEqual([]);
+    expect(doc.environments.map((e) => e.name)).toEqual([name]);
+    expect(doc.math.map((m) => cut(text, m.range))).toEqual(["$y$"]);
+    expect(isOpaqueAt(doc, text.indexOf("if (x)"))).toBe(true);
+    expect(isOpaqueAt(doc, text.indexOf("after"))).toBe(false);
+  });
+
+  it("reads the environment as LaTeX before its definition and without one", () => {
+    expect(problems(`\\begin{code}\n${CODE}\n\\end{code}`).length).toBeGreaterThan(0);
+    expect(problems(`\\begin{code}\n{\n\\end{code}\n\\lstnewenvironment{code}{}{}`)).toEqual([["unclosed-brace", "{"]]);
+  });
+
+  it("matches no environment inside the code that a listing environment runs", () => {
+    const text = "\\lstnewenvironment{code}{\\begin{center}}{\\end{center}}\n\\begin{code}\n{\n\\end{code}";
+
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("never makes `document` verbatim, nor a name that is not a plain word", () => {
+    const text = "\\lstnewenvironment{document}{}{}\n\\lstnewenvironment{a b}{}{}\n\\begin{document}\n\\label{x}\n\\begin{a b}\n\\label{y}\n\\end{a b}\n\\end{document}";
+
+    expect(scanLatex(text).labels.map((l) => l.name)).toEqual(["x", "y"]);
+  });
+
+  it("does not define an environment from a definer that sits inside a definition", () => {
+    const text = "\\newcommand{\\setup}{\\lstnewenvironment{code}{}{}}\n\\begin{code}\n\\label{x}\n\\end{code}";
+
+    expect(scanLatex(text).labels.map((l) => l.name)).toEqual(["x"]);
+  });
+
+  it("keeps reading the text of a paragraph that holds class options left open", () => {
+    const text = "\\documentclass[a4paper\n\\section{A}\\label{a} $x$\n\\newcommand{\\R}{x}";
+    const doc = scanLatex(text);
+
+    expect(doc.sections.map((s) => s.title)).toEqual(["A"]);
+    expect(doc.labels.map((l) => l.name)).toEqual(["a"]);
+    expect(doc.math).toHaveLength(1);
+    expect(doc.macros.map((m) => m.name)).toEqual(["\\R"]);
+  });
+
+  it("defines both forms of a minted environment, and only the given name when one is given", () => {
+    const starred = "\\newminted{python}{}\n\\begin{pythoncode*}{linenos}\n{\n\\end{pythoncode*}";
+    const named = "\\newminted[py]{python}{}\n\\begin{pythoncode}\n{\n\\end{pythoncode}";
+
+    expect(problems(starred)).toEqual([]);
+    expect(problems(named)).toEqual([["unclosed-brace", "{"]]);
+  });
+
+  it("takes both groups after the name of a listing environment for definition code", () => {
+    expect(problems("\\lstnewenvironment{code}{}{\\end{center}}\ntext")).toEqual([]);
+    expect(problems("\\lstnewenvironment{code}{}{}{\\end{center}}")).toEqual([["unmatched-end", "center"]]);
+  });
+
+  it("keeps at most fifty defined names", () => {
+    const names = Array.from({ length: 51 }, (_, i) => `env${"abcdefghij"[Math.floor(i / 10)]}${"abcdefghij"[i % 10]}`);
+    const definitions = names.map((name) => `\\lstnewenvironment{${name}}{}{}`).join("\n");
+    const use = (name: string) => `${definitions}\n\\begin{${name}}\n{\n\\end{${name}}`;
+
+    expect(problems(use(names[49]))).toEqual([]);
+    expect(problems(use(names[50]))).toEqual([["unclosed-brace", "{"]]);
+  });
+
+  it("reads tcblisting as verbatim", () => {
+    expect(problems("\\begin{tcblisting}{}\n\\textbf{x} }\n\\end{tcblisting}")).toEqual([]);
+  });
+});
+
+describe("scanLatex, labels the text does not show", () => {
+  it.each([
+    ["\\begin{lstlisting}[caption={C, D},label={lst:a}]\nx\n\\end{lstlisting}", ["lst:a"]],
+    ["\\begin{lstlisting}[label=lst:a, caption=C]\nx\n\\end{lstlisting}", ["lst:a"]],
+    ["\\lstinputlisting[label=lst:b]{a.c}", ["lst:b"]],
+    ["\\begin{theorem}[name=Foo, label = thm:a]\nT\n\\end{theorem}", ["thm:a"]],
+    ["\\begin{tcolorbox}[title=T,label={box:a}]\nT\n\\end{tcolorbox}", ["box:a"]],
+    ["\\includegraphics[width=3cm]{a} and [a label] and [xlabel=3]", []],
+    ["% \\begin{theorem}[label=no]", []],
+  ])("records the label= keys of %s", (text, names) => {
+    const doc = scanLatex(text);
+
+    expect(doc.optionLabels.map((l) => l.name)).toEqual(names);
+    expect(doc.optionLabels.map((l) => cut(text, l.range))).toEqual(names);
+    expect(doc.labels).toEqual([]);
+  });
+
+  it.each([
+    ["options written one to a line", "\\begin{lstlisting}[caption={C},\n    label={lst:a},\n    language=C]\nx\n\\end{lstlisting}", ["lst:a"]],
+    ["a bracket inside the options", "\\begin{theorem}[name={Array a[i]}, label=thm:a]\nT\n\\end{theorem}", ["thm:a"]],
+    ["a stray bracket earlier in the paragraph", "On [0, 1) we have\n\\begin{theorem}[label=thm:a]\nT\n\\end{theorem}", ["thm:a"]],
+    ["\\lstset", "\\lstset{caption=C, label=lst:b}\\lstinputlisting{a.c}", ["lst:b"]],
+  ])("records the label= key with %s", (_label, text, names) => {
+    expect(scanLatex(text).optionLabels.map((l) => l.name)).toEqual(names);
+  });
+
+  it("reads \\documentclass followed by a long run of blanks in linear time", () => {
+    const text = `\\documentclass${" ".repeat(200000)}x`;
+    const started = performance.now();
+
+    expect(scanLatex(text).labelsFromElsewhere).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("reads a long run of blanks in the optional name of \\newminted in linear time", () => {
+    const text = `\\newminted[a${" ".repeat(200000)}b]{python}{}`;
+    const started = performance.now();
+
+    scanLatex(text);
+
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("looks for the options of a verbatim environment no further than its end", () => {
+    const text = "\\begin{lstlisting}[caption=C\nx\n\\end{lstlisting}\n\\begin{theorem}[label=thm:a]\nT]\n\\end{theorem}";
+
+    expect(scanLatex(text).optionLabels.map((l) => l.name)).toEqual(["thm:a"]);
+  });
+
+  it("does not read a bracket across a paragraph", () => {
+    expect(scanLatex("[label=a\n\nmore ]").optionLabels).toEqual([]);
+  });
+
+  it("reads each bracket once, however many are left open", () => {
+    const text = `${"[label=a ".repeat(20000)}]`;
+    const started = performance.now();
+
+    expect(scanLatex(text).optionLabels.map((l) => l.name)).toEqual(["a"]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it.each([
+    "\\documentclass[../main.tex]{subfiles}",
+    "\\import{sections/}{one}",
+    "\\subimport{sections/}{one}",
+    "\\includefrom{sections/}{one}",
+    "\\input sections/one",
+    "\\externaldocument{other}",
+    "\\newcommand{\\eqlabel}[1]{\\label{eq:#1}}",
+    "\\def\\mark{\\label{here}}",
+    "\\newenvironment{thm}{\\begin{theorem}\\label{t}}{\\end{theorem}}",
+    "\\documentclass{subfiles}",
+    "\\documentclass [../main] { subfiles }",
+    "\\begin{document}\n\\begin{example}\n\\end{document}\n\\end{example}\n\\section{Later}\\label{sec:later}",
+  ])("knows that labels can come from elsewhere after %s", (text) => {
+    expect(scanLatex(text).labelsFromElsewhere).toBe(true);
+  });
+
+  it.each([
+    "\\documentclass[12pt]{article}",
+    "\\input{sections/one}",
+    "\\input\n{sections/one}",
+    "\\input % later\n{sections/one}",
+    "\\section{A}\\label{a} \\ref{a}",
+    "\\newcommand{\\R}{\\mathbb{R}}",
+    "% \\import{a}{b}",
+    "\\input\\jobname",
+    "\\documentclass{article}\n\\begin{document}\nText\n\\end{document}\nnotes, no label",
+    "\\documentclass{subfilesx}",
+    "\\documentclass[subfiles]{article}",
+  ])("does not say so for %s", (text) => {
+    expect(scanLatex(text).labelsFromElsewhere).toBe(false);
+  });
+});
+
 describe("isCursorInOpaque", () => {
   it("counts the end of a comment, and not the start of the next line", () => {
     const text = "a % note\nb";

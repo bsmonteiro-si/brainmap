@@ -2276,6 +2276,48 @@ body {
   background: transparent;
 }
 
+/* The \begin and \end of the environment the cursor is in. A weaker mix than
+   the bracket match, since it covers whole words. */
+.editor-body .cm-editor.cm-latex .cm-latex-environment-match {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 2px;
+}
+
+/* Hover tooltips (lint messages, the math preview). CodeMirror hosts them in
+   .cm-tooltip-hover, which is the element that draws the box; it gets the look
+   of the completion popup. */
+.editor-body .cm-editor.cm-latex .cm-tooltip.cm-tooltip-hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+
+.editor-body .cm-editor.cm-latex .cm-tooltip-lint .cm-diagnostic {
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-sm);
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-math-preview {
+  padding: 8px 12px;
+  max-width: 520px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-build-marker {
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 0.8em;
+}
+
+.editor-body .cm-editor.cm-latex .cm-latex-build-marker:hover {
+  color: var(--text-primary);
+}
+
 /* ── CodeMirror autocomplete popup ───────────────────────────── */
 .editor-body .cm-editor .cm-tooltip-autocomplete {
   background: var(--bg-secondary);

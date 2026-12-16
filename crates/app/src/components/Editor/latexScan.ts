@@ -72,6 +72,14 @@ export interface LatexDoc {
   problems: LatexProblem[];
   sections: LatexSection[];
   labels: { name: string; range: Range }[];
+  /** Names given by a `label=` key in a bracket argument (listings, tcolorbox,
+   * thmtools). TikZ uses the same key for node labels, so these only count as
+   * defined for the reference check and are never reported as duplicates. */
+  optionLabels: { name: string; range: Range }[];
+  /** Labels can come from outside what the scan records: another file
+   * (`\import`, `\externaldocument`, an `\input` without braces, the
+   * `subfiles` class) or a macro whose body holds `\label`. */
+  labelsFromElsewhere: boolean;
   refs: { name: string; range: Range }[];
   cites: { name: string; range: Range }[];
   bibitems: string[];
@@ -88,9 +96,9 @@ export interface LatexDoc {
 
 export function emptyLatexDoc(): LatexDoc {
   return {
-    environments: [], problems: [], sections: [], labels: [], refs: [], cites: [],
+    environments: [], problems: [], sections: [], labels: [], optionLabels: [], refs: [], cites: [],
     bibitems: [], inputs: [], macros: [], styled: [], math: [], opaque: [],
-    documentclass: null, beginDocument: null, endDocument: null,
+    labelsFromElsewhere: false, documentclass: null, beginDocument: null, endDocument: null,
   };
 }
 
@@ -106,8 +114,29 @@ export const EMPTY_LATEX_DOC: LatexDoc = (() => {
 /** Environments whose content LaTeX does not interpret. */
 export const VERBATIM_ENVIRONMENTS: ReadonlySet<string> = new Set([
   "verbatim", "verbatim*", "Verbatim", "Verbatim*", "BVerbatim", "LVerbatim", "lstlisting", "minted",
-  "comment", "filecontents", "filecontents*", "luacode", "luacode*",
+  "comment", "filecontents", "filecontents*", "luacode", "luacode*", "tcblisting",
 ]);
+
+/** Commands that define an environment whose content is verbatim. The name is
+ * their first brace argument; `\newminted{lang}` defines `langcode`, or the
+ * name in its optional argument. */
+export const VERBATIM_ENVIRONMENT_DEFINERS: ReadonlySet<string> = new Set([
+  "lstnewenvironment", "DefineVerbatimEnvironment", "RecustomVerbatimEnvironment", "newtcblisting",
+  "renewtcblisting", "newminted",
+]);
+/** How many such names a document can add. */
+export const MAX_DEFINED_VERBATIM = 50;
+
+/** Whether `name` can be made a verbatim environment by the document. */
+export function isDefinableVerbatimName(name: string): boolean {
+  return /^[a-zA-Z@]+\*?$/.test(name) && name !== "document";
+}
+
+/** The environments a definer makes from the name in its brace argument:
+ * `\newminted{python}` makes `pythoncode` and `pythoncode*`. */
+export function definedVerbatimNames(name: string, minted: boolean): string[] {
+  return minted ? [`${name}code`, `${name}code*`] : [name];
+}
 
 /** Environments whose content is math. */
 export const MATH_ENVIRONMENTS: ReadonlySet<string> = new Set(
@@ -142,6 +171,11 @@ export const CITATION_COMMANDS: ReadonlySet<string> = new Set([
 
 export const INPUT_COMMANDS: ReadonlySet<string> = new Set(["input", "include", "subfile", "subfileinclude"]);
 
+/** Commands that read another file in a form the scan does not record. */
+const FOREIGN_FILE_COMMANDS: ReadonlySet<string> = new Set([
+  "import", "subimport", "includefrom", "subincludefrom", "inputfrom", "subinputfrom", "externaldocument",
+]);
+
 const STYLE_COMMANDS: ReadonlyMap<string, LatexTextStyle> = new Map([
   ["textbf", "bold"], ["textit", "italic"], ["emph", "italic"], ["textsl", "italic"],
   ["underline", "underline"], ["texttt", "mono"],
@@ -174,7 +208,10 @@ const MAX_TITLE = 300;
 type Capture =
   | { kind: "begin" | "end"; commandFrom: number }
   | { kind: "section"; level: number; commandFrom: number }
-  | { kind: "label" | "ref" | "cite" | "bibitem" | "input" }
+  | { kind: "label" | "ref" | "cite" | "bibitem" | "input" | "option-labels" }
+  // The name of a verbatim environment being defined. `named`: the optional
+  // argument of \newminted already gave it.
+  | { kind: "verbatim-name"; minted: boolean; named: boolean; then: Capture | null }
   | { kind: "styled"; style: LatexTextStyle }
   | { kind: "math-text" }
   | { kind: "opaque"; then: Capture | null }
@@ -214,6 +251,14 @@ const TOKEN = /%[^\n]*|\\[a-zA-Z@]+|\\[^a-zA-Z@\n]?|\$\$?|[{}[\]]|\n[ \t]*\n/g;
 const ONLY_BLANKS = /^[ \t\n]*$/;
 const DEFINED_NAME = /[ \t]*(\\(?:[a-zA-Z@]+|[^a-zA-Z@\s]))/y;
 const ONLY_SPACES = /^[ \t]*$/;
+// A `label` key in a bracket argument: `label=name` or `label={name}`.
+const OPTION_LABEL = /(?:^|,)\s*label\s*=\s*(?:\{([^{}]*)\}|([^,]*))/g;
+// After `\documentclass`, on its line: optional class options, then the `subfiles` class.
+// No two runs of blanks next to each other: the pattern is tried once and
+// must fail in one pass over a long run of blanks.
+const SUBFILES_CLASS = /[ \t]*(?:\[[^\]\n]*\][ \t]*)?\{[ \t]*subfiles[ \t]*\}/y;
+/** Open `[` remembered at a time. More nesting than this is not an option list. */
+const MAX_OPEN_BRACKETS = 4;
 
 function isDefinitionCapture(capture: Capture | null): boolean {
   return capture !== null && (capture.kind === "definition" || capture.kind === "macro-body");
@@ -226,6 +271,17 @@ function trimmed(text: string, from: number, to: number): { value: string; range
   while (a < b && /\s/.test(text[a])) a++;
   while (b > a && /\s/.test(text[b - 1])) b--;
   return { value: text.slice(a, b), range: { from: a, to: b } };
+}
+
+/** `text.slice(from, to)` without the spaces and tabs at its ends, or null when
+ * it is longer than a name can be. Line breaks are kept: a name holds none. */
+function nameBetween(text: string, from: number, to: number): string | null {
+  if (to - from > MAX_NAME_ARGUMENT) return null;
+  let a = from;
+  let b = to;
+  while (a < b && (text[a] === " " || text[a] === "\t")) a++;
+  while (b > a && (text[b - 1] === " " || text[b - 1] === "\t")) b--;
+  return text.slice(a, b);
 }
 
 /** The comma-separated names in `text.slice(from, to)`, each with its range. */
@@ -256,6 +312,27 @@ function opaqueGroupEnd(text: string, open: number): number {
       if (depth === 0) return i;
     } else if (ch === "\n") {
       // A blank line ends the paragraph, and the argument with it.
+      let next = i + 1;
+      while (text[next] === " " || text[next] === "\t") next++;
+      if (text[next] === "\n") return -1;
+    }
+  }
+  return -1;
+}
+
+/** Position of the `]` that closes the bracket argument whose content starts
+ * at `from`, or -1 when it does not close before `end` or within the paragraph. */
+function bracketArgumentEnd(text: string, from: number, end: number): number {
+  const limit = Math.min(end, from + MAX_OPAQUE_ARGUMENT);
+  let depth = 1;
+  for (let i = from; i < limit; i++) {
+    const ch = text[i];
+    if (ch === "\\") i++;
+    else if (ch === "[") depth++;
+    else if (ch === "]") {
+      depth--;
+      if (depth === 0) return i;
+    } else if (ch === "\n") {
       let next = i + 1;
       while (text[next] === " " || text[next] === "\t") next++;
       if (text[next] === "\n") return -1;
@@ -298,6 +375,30 @@ export function scanLatex(text: string): LatexDoc {
   let paragraph = 0;
   let argumentBraces = 0;
   let lastKind: "word" | "close" | "other" = "other";
+  // Verbatim environments the document defined so far.
+  const definedVerbatim = new Set<string>();
+  // Where the content of the last few `[` not yet closed starts, innermost
+  // last. A `]` reads the content of the one it closes, so `[name={a[i]},
+  // label=x]` is read whole and a stray `[` before it does no harm. Bounded
+  // in length, which bounds how often a character is read.
+  const openBrackets: number[] = [];
+
+  const defineVerbatim = (name: string) => {
+    if (definedVerbatim.size < MAX_DEFINED_VERBATIM && isDefinableVerbatimName(name)) definedVerbatim.add(name);
+  };
+
+  const recordOptionLabels = (from: number, to: number) => {
+    const content = text.slice(from, to);
+    if (!content.includes("label")) return;
+    OPTION_LABEL.lastIndex = 0;
+    let found: RegExpExecArray | null;
+    while ((found = OPTION_LABEL.exec(content)) !== null) {
+      const raw = found[1] ?? found[2];
+      const start = from + found.index + found[0].length - raw.length - (found[1] !== undefined ? 1 : 0);
+      const { value, range } = trimmed(text, start, start + raw.length);
+      if (value.length > 0 && value.length <= MAX_NAME_ARGUMENT) doc.optionLabels.push({ name: value, range });
+    }
+  };
 
   // Read through a function: assignments inside the closures below are
   // invisible to the compiler's narrowing of `pending`.
@@ -373,16 +474,22 @@ export function scanLatex(text: string): LatexDoc {
    * scanning from when the scanner has to jump, or "stop" to end the scan. */
   const finishCapture = (capture: Capture, inner: Range, closeEnd: number): number | "stop" | null => {
     const isName = capture.kind !== "section" && capture.kind !== "styled" && capture.kind !== "macro-body" &&
-      capture.kind !== "skip" && capture.kind !== "definition" && capture.kind !== "opaque" && capture.kind !== "math-text";
+      capture.kind !== "skip" && capture.kind !== "definition" && capture.kind !== "opaque" && capture.kind !== "math-text" &&
+      capture.kind !== "option-labels";
     if (isName && inner.to - inner.from > MAX_NAME_ARGUMENT) return null;
     switch (capture.kind) {
       case "begin": {
         const name = text.slice(inner.from, inner.to).trim();
         const begin = { from: capture.commandFrom, to: closeEnd };
         if (name === "document" && !doc.beginDocument) doc.beginDocument = begin;
-        if (VERBATIM_ENVIRONMENTS.has(name)) {
+        if (VERBATIM_ENVIRONMENTS.has(name) || definedVerbatim.has(name)) {
           const closer = `\\end{${name}}`;
           const at = text.indexOf(closer, closeEnd);
+          // Its options (`[caption=..., label=...]`), often one to a line.
+          if (text[closeEnd] === "[") {
+            const close = bracketArgumentEnd(text, closeEnd + 1, at < 0 ? text.length : at);
+            if (close >= 0) recordOptionLabels(closeEnd + 1, close);
+          }
           if (at < 0) {
             doc.problems.push({ kind: "unclosed-begin", range: begin, name });
             if (closeEnd < text.length) doc.opaque.push({ from: closeEnd, to: text.length });
@@ -408,6 +515,9 @@ export function scanLatex(text: string): LatexDoc {
           doc.endDocument = end;
           // TeX reads nothing after \end{document}.
           if (closeEnd < text.length) doc.opaque.push({ from: closeEnd, to: text.length });
+          // Unless this one sits in an example the scan took for the document's
+          // own end: the labels after it are then real, and unread.
+          if (text.indexOf("\\label", closeEnd) >= 0) doc.labelsFromElsewhere = true;
           return "stop";
         }
         return null;
@@ -446,6 +556,16 @@ export function scanLatex(text: string): LatexDoc {
       case "input": {
         const { value, range } = trimmed(text, inner.from, inner.to);
         if (value.length > 0) doc.inputs.push({ path: value, range });
+        return null;
+      }
+      case "option-labels":
+        // \lstset{caption=..., label=...}
+        if (inner.to - inner.from <= MAX_OPAQUE_ARGUMENT) recordOptionLabels(inner.from, inner.to);
+        return null;
+      case "verbatim-name": {
+        const name = nameBetween(text, inner.from, inner.to);
+        if (!capture.named && name !== null) for (const defined of definedVerbatimNames(name, capture.minted)) defineVerbatim(defined);
+        pending = capture.then;
         return null;
       }
       case "styled":
@@ -496,16 +616,34 @@ export function scanLatex(text: string): LatexDoc {
       if (argumentBraces === 0 && definitionDepth === 0) pending = { kind: "section", level, commandFrom: from };
       return starred ? 1 : 0;
     }
-    if (word === "label") pending = { kind: "label" };
-    else if (REFERENCE_COMMANDS.has(word)) {
+    if (word === "label") {
+      // A label in a definition is made when the macro is used, under a name
+      // the scan cannot know.
+      if (definitionDepth > 0) doc.labelsFromElsewhere = true;
+      pending = { kind: "label" };
+    } else if (REFERENCE_COMMANDS.has(word)) {
       pending = { kind: "ref" };
       return starred ? 1 : 0;
     } else if (CITATION_COMMANDS.has(word)) {
       pending = { kind: "cite" };
       return starred ? 1 : 0;
     } else if (word === "bibitem") pending = { kind: "bibitem" };
-    else if (INPUT_COMMANDS.has(word)) pending = { kind: "input" };
-    else if (math || mathEnvironment ? MATH_TEXT_COMMANDS.has(word) : false) pending = { kind: "math-text" };
+    else if (INPUT_COMMANDS.has(word)) {
+      pending = { kind: "input" };
+      // `\input file`, the plain TeX form: the name is not in braces.
+      let next = to;
+      while (text[next] === " " || text[next] === "\t") next++;
+      if (next < text.length && !/[{\n%\\]/.test(text[next])) doc.labelsFromElsewhere = true;
+    } else if (FOREIGN_FILE_COMMANDS.has(word)) doc.labelsFromElsewhere = true;
+    else if (VERBATIM_ENVIRONMENT_DEFINERS.has(word)) {
+      if (definitionDepth === 0) {
+        // \lstnewenvironment{name}[n][default]{start code}{end code}
+        const then: Capture | null = word === "lstnewenvironment"
+          ? { kind: "definition", then: { kind: "definition", then: null } }
+          : null;
+        pending = { kind: "verbatim-name", minted: word === "newminted", named: false, then };
+      }
+    } else if (math || mathEnvironment ? MATH_TEXT_COMMANDS.has(word) : false) pending = { kind: "math-text" };
     else if (STYLE_COMMANDS.has(word)) pending = { kind: "styled", style: STYLE_COMMANDS.get(word)! };
     else if (OPAQUE_ARGUMENT_COMMANDS.has(word)) {
       pending = { kind: "opaque", then: null };
@@ -520,8 +658,14 @@ export function scanLatex(text: string): LatexDoc {
       pending = { kind: "skip", bareName: true, then: { kind: "skip", then: { kind: "definition", then: null } } };
     } else if (XPARSE_ENVIRONMENT_DEFINERS.has(word)) {
       pending = { kind: "skip", then: { kind: "skip", then: { kind: "definition", then: { kind: "definition", then: null } } } };
-    } else if (word === "documentclass" && !doc.documentclass) {
+    } else if (word === "lstset") pending = { kind: "option-labels" };
+    else if (word === "documentclass" && !doc.documentclass) {
       doc.documentclass = { from, to };
+      // A subfile is built with the preamble, and the labels, of its main
+      // file. Read ahead on the line, without a capture: the class options
+      // stay ordinary text for the scan, as they are for the tokenizer.
+      SUBFILES_CLASS.lastIndex = to;
+      if (SUBFILES_CLASS.test(text)) doc.labelsFromElsewhere = true;
     }
     return 0;
   };
@@ -550,6 +694,7 @@ export function scanLatex(text: string): LatexDoc {
       cancelPending(true);
       paragraph++;
       argumentBraces = 0;
+      openBrackets.length = 0;
       // Leave the second newline for the next match, so three newlines are two blank lines.
       to = from + token.length - 1;
     } else if (first === "{") {
@@ -599,13 +744,23 @@ export function scanLatex(text: string): LatexDoc {
         }
       }
     } else if (first === "[") {
+      if (openBrackets.length === MAX_OPEN_BRACKETS) openBrackets.shift();
+      openBrackets.push(to);
       if (pending && !inOptional && !isLenient()) {
         optionalAt = braces.length;
         optionalFrom = to;
       }
     } else if (first === "]") {
+      const opened = openBrackets.pop();
+      if (opened !== undefined) recordOptionLabels(opened, from);
       if (inOptional && optionalAt === braces.length) {
         const capture = waiting();
+        if (capture && capture.kind === "verbatim-name" && capture.minted) {
+          // \newminted[name]{language}{options}
+          const name = nameBetween(text, optionalFrom, from);
+          if (name !== null) defineVerbatim(name);
+          capture.named = true;
+        }
         if (capture && capture.kind === "macro-body") {
           const content = text.slice(optionalFrom, from).trim();
           if (/^\d$/.test(content) && capture.argCount === 0 && !capture.hasDefault) capture.argCount = Number(content);

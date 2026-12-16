@@ -1,19 +1,17 @@
 # LaTeX editor follow-ups
 
-The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ and lands in three stages (`docs/06-architecture.md` § LaTeX editor support). Stages 1 (reading) and 2 (typing) landed on 2026-12-15.
-
-## Stage still to land
-
-- Stage 3, checking and navigating: structural lint (unmatched `\begin`/`\end`, unbalanced braces, duplicate labels, references without a label), Cmd+click on `\input` and `\ref`, `\begin`/`\end` pair highlight, math preview on hover with KaTeX, a build marker in the gutter.
+The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ and lands in three stages (`docs/06-architecture.md` § LaTeX editor support). All three stages (reading, typing, checking and navigating) landed on 2026-12-15.
 
 ## Left out of the three stages
+
+- Stage 3 limits: references are not checked in a document that uses `\input` (labels in other files are unknown); citations are never checked; Cmd+click on a `\cite` goes nowhere; a lint panel listing every problem, and a problem count in the status bar, do not exist; the math preview does not know macros defined in other files or with `\def`, and KaTeX does not typeset every package's commands.
 
 - Symbol folding (`\alpha` shown as α), a formatter, rename refactoring for labels and environments, word count.
 - SyncTeX forward and inverse search between the editor and the PDF.
 - `.bib` files: highlighting, and citation keys taken from them. Labels, citation keys and macros defined in other files of the same project.
 - Labels in the outline; comment-block folding.
 - LaTeX-aware spell check. The native spell check follows the user's setting and underlines command names; lint underlines (stage 3) will look similar.
-- `\iffalse ... \fi` blocks and user-defined verbatim environments (`\lstnewenvironment`) are read as normal text.
+- `\iffalse ... \fi` blocks are read as normal text, so unbalanced braces in one are reported by the lint. Verbatim environments defined through other packages' commands than the six the scan knows are read as LaTeX too.
 - `\begin` hidden behind a conditional or closed by an `\endX` macro can show as an unclosed environment once lint lands.
 - A setting to turn these features off, and a note in the UI when a document is over the scan limit (today only the log says so).
 - Highlighting for other plain file types (`.json`, `.py`, ...), which still open uncolored.
@@ -22,3 +20,8 @@ The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ
 - Left from the stage 1 review of the scanner and the tokenizer: `\titlespacing*\section{0pt}` (a sectioning command passed without braces) shows as a section titled "0pt"; `${NAME}` placeholders inside `\includegraphics{...}` open math in the scanner but not in the tokenizer; `scanLatex` (about 350 lines) and the tokenizer's `token` (about 140) are long single functions.
 - Left from the stage 2 review: `\input{}` completion offers paths relative to the open file, which is wrong for a section file in a subdirectory (latexmk runs in the root document's directory); Tab pressed while a completion query is still pending, or in the first moment after the popup opens, indents the line; Enter with the cursor inside the braces of `\begin{name}` breaks the line inside the braces; Enter after a `\begin` typed above existing content puts the `\end` right below it, above that content; a hard-wrapped `\item` line gets a new `\item` on Enter (Shift+Enter avoids it).
 - Left from the second stage 2 review: Backspace between the two signs of an existing `$$` display delimiter removes both; typing `a}{b}` by hand through `\frac{|}{}` leaves `\frac{a}{b}{}` (the snippet's second pair stays); the `}` step-over is off while the document has any brace problem.
+- Left from the stage 3 review: Cmd+click on an `\input` of a file the plain editor is not the viewer for (`.csv`, `.pdf`, an image) still opens it with `openPlainFile`; the routing by extension lives inline in `FileTreePanel.tsx` and should be shared. A jump to a label does not push to `navigationStore`, so there is no way back to the reference. The pointer class of Cmd+click (here and in `cmLinkNavigation.ts`) stays after the window loses focus with Cmd held, until the next mouse move. Enter after `\begin{name}` still indents inside a verbatim environment the document defined, because the typing rule reads the fixed list.
+- Left from the second stage 3 review: `\ref{` completion does not offer `label=` option labels (TikZ node labels use the same key and would pollute the list); labels made by a package's own commands still get a "No \label" warning in a self-contained document; the scan stops at an `\end{document}` written inside an example environment it does not know as verbatim, so the outline misses what follows. On the TeX Live documentation sources (8,085 files, mostly package manuals full of custom verbatim) 409 files had at least one diagnostic; on the developer's own 458 files, none.
+- The math preview does not know a document macro that uses an argument twice (`\newcommand{\sq}[1]{#1 \cdot #1}`): it is left out so that a formula cannot grow without bound, and the preview shows the command name in KaTeX's error color. Allowing them needs a size bound that accounts for copied arguments.
+- Left from the last stage 3 review: `opaqueGroupEnd` in `latexScan.ts` (code from stage 1) looks ahead over blanks after a line break without stopping at its 2,000-character limit, so 390 unclosed `\url{` followed by a line break and 900,000 blanks scan in about 600 ms; stop the look-ahead at `limit`. The tokenizer accepts a defined verbatim name of any length and the scanner at most 500 characters. Four mutants on the scanner's new bounds survive the tests (`bracketArgumentEnd` searching past the `\end`, the 500-character bound of `nameBetween`).
+

@@ -10,16 +10,21 @@
  */
 import { StreamLanguage, type StreamParser, type StringStream } from "@codemirror/language";
 import {
-  CITATION_COMMANDS, INPUT_COMMANDS, MATH_ENVIRONMENTS, MATH_TEXT_COMMANDS, OPAQUE_ARGUMENT_COMMANDS,
-  REFERENCE_COMMANDS, SECTION_LEVELS, VERBATIM_ENVIRONMENTS,
+  CITATION_COMMANDS, INPUT_COMMANDS, MATH_ENVIRONMENTS, MATH_TEXT_COMMANDS, MAX_DEFINED_VERBATIM,
+  OPAQUE_ARGUMENT_COMMANDS, REFERENCE_COMMANDS, SECTION_LEVELS, VERBATIM_ENVIRONMENTS,
+  VERBATIM_ENVIRONMENT_DEFINERS, definedVerbatimNames, isDefinableVerbatimName,
 } from "./latexScan";
 
 /**
  * What the next brace argument of the command just read holds. `code` is the
  * argument of `\lstinline` and `\mintinline`: opaque, in braces or between two
- * copies of any other character.
+ * copies of any other character. The three `verbatim-` values are the name of a
+ * verbatim environment being defined: `-listing` is followed by two groups of
+ * definition code, `-minted` names a language (the environment is `langcode`).
  */
-type Expect = "begin" | "end" | "name" | "name-then-code" | "opaque" | "code" | "verb" | "math-text";
+type Expect =
+  | "begin" | "end" | "name" | "name-then-code" | "opaque" | "code" | "verb" | "math-text"
+  | "verbatim-name" | "verbatim-listing" | "verbatim-minted";
 
 export interface LatexStreamState {
   /** Closing delimiter of the math we are in, or the environment name prefixed
@@ -29,6 +34,9 @@ export interface LatexStreamState {
   mathEnvironmentDepth: number;
   /** Names of the open environments, innermost last. Bounded in length. */
   environments: string[];
+  /** Verbatim environments the document defined so far. Replaced, never
+   * changed in place, so copies of the state can share it. */
+  definedVerbatim: readonly string[];
   /** Literal `\end{name}` that closes the verbatim environment we are in. */
   verbatimEnd: string | null;
   /** After `\end{document}`. */
@@ -84,6 +92,9 @@ const MAX_OPAQUE_ARGUMENT = 2000;
 
 function expectFor(word: string, inMath: boolean): Expect | null {
   if (word === "begin" || word === "end") return word;
+  if (VERBATIM_ENVIRONMENT_DEFINERS.has(word)) {
+    return word === "lstnewenvironment" ? "verbatim-listing" : word === "newminted" ? "verbatim-minted" : "verbatim-name";
+  }
   if (inMath && MATH_TEXT_COMMANDS.has(word)) return "math-text";
   if (word === "lstinline") return "code";
   if (word === "mintinline") return "name-then-code";
@@ -96,7 +107,7 @@ function expectFor(word: string, inMath: boolean): Expect | null {
 
 function startState(): LatexStreamState {
   return {
-    math: null, mathEnvironmentDepth: 0, environments: [], verbatimEnd: null, ended: false, expect: null,
+    math: null, mathEnvironmentDepth: 0, environments: [], definedVerbatim: [], verbatimEnd: null, ended: false, expect: null,
     inOptional: false, nameOf: null, name: null, opaqueDepth: 0, opaqueChars: 0, mathTextDepth: 0,
     verbDelimiter: null, definitionGroups: 0, definitionDepth: 0, definitionLenient: false, definitionFresh: false,
   };
@@ -144,6 +155,11 @@ function readOpaque(stream: StringStream, state: LatexStreamState): string | nul
   return stream.pos > start ? "string" : null;
 }
 
+function defineVerbatim(state: LatexStreamState, name: string): void {
+  if (state.definedVerbatim.length >= MAX_DEFINED_VERBATIM || !isDefinableVerbatimName(name)) return;
+  if (!state.definedVerbatim.includes(name)) state.definedVerbatim = [...state.definedVerbatim, name];
+}
+
 /** Applies what the name argument that just closed means for the state. */
 function finishName(state: LatexStreamState): void {
   const kind = state.nameOf;
@@ -156,8 +172,17 @@ function finishName(state: LatexStreamState): void {
   }
   // Inside a definition, \begin and \end are part of a macro's text.
   if (name === null || state.definitionDepth > 0) return;
+  if (kind === "verbatim-name" || kind === "verbatim-listing" || kind === "verbatim-minted") {
+    for (const defined of definedVerbatimNames(name, kind === "verbatim-minted")) defineVerbatim(state, defined);
+    if (kind === "verbatim-listing") {
+      // The code run at the start and at the end of the environment.
+      state.definitionGroups = 2;
+      state.definitionLenient = false;
+    }
+    return;
+  }
   if (kind === "begin") {
-    if (VERBATIM_ENVIRONMENTS.has(name)) {
+    if (VERBATIM_ENVIRONMENTS.has(name) || state.definedVerbatim.includes(name)) {
       state.verbatimEnd = `\\end{${name}}`;
       return;
     }
@@ -274,6 +299,17 @@ function token(stream: StringStream, state: LatexStreamState): string | null {
     return "bracket";
   }
   if (ch === "[") {
+    // \newminted[name]{language}{options}: the name is given here, and the
+    // language that follows names nothing.
+    if (state.expect === "verbatim-minted" && state.definitionDepth === 0 && !state.inOptional) {
+      const named = stream.match(/^\[[ \t]*([a-zA-Z@]+\*?)[ \t]*\]/) as RegExpMatchArray | null;
+      // Named or not, the language in the braces that follow defines nothing.
+      state.expect = "name";
+      if (named) {
+        defineVerbatim(state, named[1]);
+        return "atom";
+      }
+    }
     stream.next();
     const takesOptional = state.expect !== null && state.expect !== "verb";
     if (takesOptional || (state.definitionGroups > 0 && state.definitionDepth === 0)) state.inOptional = true;

@@ -10,7 +10,12 @@ import { log } from "../../utils/logger";
 import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
 import { latexCompletion } from "./cmLatexCompletion";
 import { latexFolding } from "./cmLatexFold";
+import { latexBuildGutter } from "./cmLatexGutter";
 import { latexLanguage } from "./cmLatexLanguage";
+import { latexLint } from "./cmLatexLint";
+import { latexMathPreview } from "./cmLatexMathPreview";
+import { latexNavigation } from "./cmLatexNavigation";
+import { latexPairHighlight } from "./cmLatexPairHighlight";
 import { latexStyledText } from "./cmLatexStyledText";
 import { latexTyping } from "./cmLatexTyping";
 import { LATEX_SCAN_MAX_CHARS, latexDocField } from "./cmLatexState";
@@ -31,8 +36,9 @@ export interface LatexSupportOptions {
   codeTheme: string;
   /** Workspace-relative path of the file. */
   path: string;
-  /** A document (`.tex`), which gets the typing aids and completion; packages
-   * and classes (`.sty`, `.cls`) get the reading features only. */
+  /** A document (`.tex`), which gets the checks, navigation, previews, typing
+   * aids and completion; packages and classes (`.sty`, `.cls`) get the reading
+   * features only. */
   document: boolean;
   readOnly: boolean;
   /** The workspace's files, read when completion needs them. A getter, so
@@ -55,6 +61,10 @@ export function latexSupport(options: LatexSupportOptions): Extension {
     scanLimitNotice,
     latexFolding(),
     latexStyledText(),
+    latexPairHighlight(),
+    document
+      ? [latexLint(), latexNavigation({ path, workspaceFiles }), latexMathPreview(), latexBuildGutter(path)]
+      : [],
     document && !readOnly ? [latexTyping(), latexCompletion({ path, workspaceFiles })] : [],
   ];
 }

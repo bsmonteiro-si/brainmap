@@ -2,6 +2,16 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## LaTeX: Editor Support, Stage 3 (Checking and Navigating)
+
+- Structural problems are underlined in `.tex` files, with the message on hover: a `\begin` without its `\end` and the reverse, a brace that is never closed or closes nothing (errors), a `\label` defined twice, and a `\ref` to a label that does not exist (warnings). References are checked only in a document that has `\documentclass`, reads no other file and defines no macro that makes labels; a `label=` option (listings, tcolorbox, thmtools) counts as a label.
+- Environments the document defines as verbatim (`\lstnewenvironment`, `\DefineVerbatimEnvironment`, `\newminted`, `\newtcblisting`) and `tcblisting` are read and colored as code, so braces in them are not reported.
+- Cmd+click on the argument of `\input`, `\include` or `\subfile` opens that file in a tab; on a `\ref`, `\eqref`, `\cref` or similar it jumps to the label.
+- With the cursor in a `\begin{...}` or an `\end{...}`, both ends of the environment are highlighted.
+- Resting the pointer on a formula shows it typeset (KaTeX), using the document's own simple macros.
+- A build marker in the gutter on the `\begin{document}` line runs Build PDF.
+- New direct dependency: `@codemirror/lint` (already installed as a dependency of the CodeMirror packages).
+
 ## LaTeX: Editor Support, Stage 2 (Typing)
 
 - `$` opens a pair with the cursor inside, steps over the `$` that closes the math the cursor is in, and wraps a selection. Math that wraps onto the next line of the paragraph is still seen as open, so its closing `$` is a single sign. After a backslash (`R\$ 50`) or inside a comment or verbatim, `$` is a plain character. Backspace inside an empty `$$` pair removes both signs.

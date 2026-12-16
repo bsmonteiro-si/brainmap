@@ -403,6 +403,85 @@ describe("latexStreamParser, verbatim", () => {
   });
 });
 
+describe("latexStreamParser, verbatim environments the document defines", () => {
+  it.each([
+    ["\\lstnewenvironment{code}[1][]{\\lstset{language=C,#1}}{}", "code"],
+    ["\\DefineVerbatimEnvironment{code}{Verbatim}{frame=single}", "code"],
+    ["\\newtcblisting{code}{listing only}", "code"],
+    ["\\newminted{python}{linenos}", "pythoncode"],
+    ["\\newminted[py]{python}{linenos}", "py"],
+  ])("colors the content of an environment defined by %s as verbatim", (definition, name) => {
+    const text = `${definition}\n\\begin{${name}}\nif (x) { $y % z\n\\end{${name}}\nafter $w$`;
+    const tokens = tokenize(text);
+
+    expect(styleAt(tokens, text.indexOf("if (x)"))).toBe("string");
+    expect(styleAt(tokens, text.indexOf("% z"))).toBe("string");
+    expect(styleAt(tokens, text.indexOf("after"))).toBeNull();
+    expect(styleAt(tokens, text.indexOf("$w$"))).toBe("keyword");
+  });
+
+  it("reads the environment as LaTeX when nothing defined it", () => {
+    const text = "\\begin{code}\nif % z\n\\end{code}";
+
+    expect(styleAt(tokenize(text), text.indexOf("% z"))).toBe("comment");
+  });
+
+  it("does not switch to math or verbatim inside the code a listing environment runs", () => {
+    const text = "\\lstnewenvironment{code}{\\begin{verbatim}}{\\end{verbatim}}\nplain % note";
+
+    expect(styleAt(tokenize(text), text.indexOf("% note"))).toBe("comment");
+    expect(styleAt(tokenize(text), text.indexOf("plain"))).toBeNull();
+  });
+
+  it("defines both forms of a minted environment, and only the given name when one is given", () => {
+    const starred = "\\newminted{python}{}\n\\begin{pythoncode*}{linenos}\nx % z\n\\end{pythoncode*}";
+    const named = "\\newminted[py]{python}{}\n\\begin{pythoncode}\nx % z\n\\end{pythoncode}";
+
+    expect(styleAt(tokenize(starred), starred.indexOf("% z"))).toBe("string");
+    expect(styleAt(tokenize(named), named.indexOf("% z"))).toBe("comment");
+  });
+
+  it.each(["\\newminted[my py]{python}{}", "\\newminted[py\n]{python}{}"])(
+    "defines nothing when the given name is not a plain word on the line: %s",
+    (definition) => {
+      const text = `${definition}\n\\begin{pythoncode}\nx % z\n\\end{pythoncode}`;
+
+      expect(styleAt(tokenize(text), text.indexOf("% z"))).toBe("comment");
+      expect(scanLatex(text).opaque.map((r) => text.slice(r.from, r.to))).toEqual(["% z"]);
+    },
+  );
+
+  it("takes both groups after the name of a listing environment for definition code", () => {
+    const text = "\\lstnewenvironment{code}{}{\\begin{verbatim}}\nplain % note";
+
+    expect(styleAt(tokenize(text), text.indexOf("% note"))).toBe("comment");
+  });
+
+  it("keeps at most fifty defined names", () => {
+    const names = Array.from({ length: 51 }, (_, i) => `env${"abcdefghij"[Math.floor(i / 10)]}${"abcdefghij"[i % 10]}`);
+    const definitions = names.map((name) => `\\lstnewenvironment{${name}}{}{}`).join("\n");
+    const use = (name: string) => `${definitions}\n\\begin{${name}}\nx % z\n\\end{${name}}`;
+
+    expect(styleAt(tokenize(use(names[49])), use(names[49]).indexOf("% z"))).toBe("string");
+    expect(styleAt(tokenize(use(names[50])), use(names[50]).indexOf("% z"))).toBe("comment");
+  });
+
+  it("reads an optional argument of \\newminted that never closes in linear time", () => {
+    const text = `\\newminted[${" ".repeat(20000)}x`;
+    const started = performance.now();
+
+    tokenize(text);
+
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("never makes `document` verbatim", () => {
+    const text = "\\lstnewenvironment{document}{}{}\n\\begin{document}\nplain % note";
+
+    expect(styleAt(tokenize(text), text.indexOf("plain"))).toBeNull();
+  });
+});
+
 describe("latexStreamParser, robustness", () => {
   const VALID = [
     "$x. y$", "\\[ a \\\\ b \\]", "$ação + é$", "text ] with a bracket", "\\footnote{one\n\ntwo}",
@@ -472,6 +551,28 @@ describe("latexStreamParser and scanLatex agree on what is opaque", () => {
   it.each([
     ["the template-like preamble", TEMPLATE_LIKE_PREAMBLE],
     ["verbatim and comments", "a % c\n\\begin{verbatim}\n$ {\n\\end{verbatim}\n\\url{x%y} \\verb|a%b| z\n\\end{document}\ntail"],
+    ["verbatim environments the document defines", [
+      "\\lstnewenvironment{code}[1][]{\\lstset{language=C,#1}}{}",
+      "\\newminted{python}{}",
+      "\\newminted[sh]{bash}{}",
+      "\\DefineVerbatimEnvironment{out}{Verbatim}{frame=single}",
+      "\\begin{code}",
+      "if (x) { % a",
+      "\\end{code}",
+      "\\begin{pythoncode}",
+      "d = {'a': 1 $",
+      "\\end{pythoncode}",
+      "\\begin{sh}",
+      "echo ${x} }",
+      "\\end{sh}",
+      "\\begin{out}",
+      "100% }",
+      "\\end{out}",
+      "\\begin{tcblisting}{}",
+      "\\textbf{x} } %",
+      "\\end{tcblisting}",
+      "text $y$ % note",
+    ].join("\n")],
   ])("in %s", (_label, text) => {
     const doc = scanLatex(text);
     const tokens = tokenize(text);
