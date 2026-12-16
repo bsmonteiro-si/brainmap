@@ -49,7 +49,10 @@ export interface LatexSection {
 export interface LatexMacro {
   /** With its backslash. */
   name: string;
+  /** Arguments in all, the optional one included. */
   argCount: number;
+  /** The first argument is optional (`\newcommand{\x}[2][default]{...}`). */
+  optionalFirst: boolean;
   /** Replacement text, when it is short and has no optional-argument default. */
   body: string | null;
 }
@@ -460,13 +463,13 @@ export function scanLatex(text: string): LatexDoc {
         const short = inner.to - inner.from <= MAX_MACRO_BODY && !capture.hasDefault;
         let body: string | null = short ? text.slice(inner.from, inner.to) : null;
         if (body !== null && capture.operator) body = `\\operatorname${capture.star ? "*" : ""}{${body}}`;
-        doc.macros.push({ name: capture.name, argCount: capture.argCount, body });
+        doc.macros.push({ name: capture.name, argCount: capture.argCount, optionalFirst: capture.hasDefault, body });
         return null;
       }
       case "skip": {
         if (capture.bareName && inner.to - inner.from <= MAX_NAME_ARGUMENT) {
           const name = text.slice(inner.from, inner.to).trim();
-          if (/^\\[a-zA-Z@]+$/.test(name)) doc.macros.push({ name, argCount: 0, body: null });
+          if (/^\\[a-zA-Z@]+$/.test(name)) doc.macros.push({ name, argCount: 0, optionalFirst: false, body: null });
         }
         pending = capture.then;
         return null;
@@ -649,14 +652,14 @@ export function scanLatex(text: string): LatexDoc {
         // \newcommand\name{...}: the name comes without braces.
         pending = { kind: "macro-body", name: token, operator: pending.operator, star: pending.star, argCount: 0, hasDefault: false };
       } else if (pending && pending.kind === "skip" && pending.bareName && !inOptional) {
-        doc.macros.push({ name: token, argCount: 0, body: null });
+        doc.macros.push({ name: token, argCount: 0, optionalFirst: false, body: null });
         pending = pending.then;
       } else if (word === "def" || word === "gdef" || word === "edef" || word === "xdef") {
         cancelPending(true);
         DEFINED_NAME.lastIndex = to;
         const name = DEFINED_NAME.exec(text);
         if (name) {
-          doc.macros.push({ name: name[1], argCount: 0, body: null });
+          doc.macros.push({ name: name[1], argCount: 0, optionalFirst: false, body: null });
           to = DEFINED_NAME.lastIndex;
           // What follows, up to the body, is a parameter text such as `#1#2`.
           pending = { kind: "definition", then: null, lenient: true };
@@ -722,4 +725,13 @@ export function isOpaqueAt(doc: LatexDoc, pos: number): boolean {
     else return true;
   }
   return false;
+}
+
+/**
+ * Whether a cursor at `pos` is in a comment or in verbatim content. The end of
+ * a range counts when it is not the start of the line: a cursor at the end of
+ * a comment is still typing into the comment.
+ */
+export function isCursorInOpaque(doc: LatexDoc, pos: number, lineStart: number): boolean {
+  return isOpaqueAt(doc, pos) || (pos > lineStart && isOpaqueAt(doc, pos - 1));
 }

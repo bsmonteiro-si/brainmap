@@ -2,6 +2,17 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## LaTeX: Editor Support, Stage 2 (Typing)
+
+- `$` opens a pair with the cursor inside, steps over the `$` that closes the math the cursor is in, and wraps a selection. Math that wraps onto the next line of the paragraph is still seen as open, so its closing `$` is a single sign. After a backslash (`R\$ 50`) or inside a comment or verbatim, `$` is a plain character. Backspace inside an empty `$$` pair removes both signs.
+- A brace, bracket or parenthesis typed right after a backslash is not paired, so `\{` stays `\{`. A backtick is not paired in LaTeX files, since it opens a quote. A `}` typed in front of a `}` steps over it when every brace in the document has its partner, except in comments and verbatim.
+- Enter after `\begin{name}` and its arguments adds the matching `\end{name}` and puts the cursor on an indented line between them, also for an environment nested in one of the same name. In a verbatim environment the line is not indented. Nothing is added when the environment is already closed, and `\begin{document}` is closed only when nothing follows it.
+- In `itemize`, `enumerate` and `description`, Enter at the end of an `\item` line that has text starts the next `\item`; Enter on the empty `\item` that this left behind removes it. An `\item` typed by hand or one with only a label is left alone. Shift+Enter is always a plain newline.
+- Completion: commands (a built-in list plus the ones the document defines, with braces and tab stops for those that take arguments, and a last tab stop after the braces), environment names inside `\begin{}` and `\end{}` (the open one first for `\end{}`), the document's labels inside reference commands, its `\bibitem` keys inside citations, and the workspace's `.tex` files inside `\input{}` and `\include{}`. Labels and citation keys come from the open file only. Accepting an option with the cursor inside an existing command or name replaces the whole of it.
+- The completion popup opens without a selected option: Enter keeps its meaning in the document until an option is chosen with the arrow keys, and Tab takes the first one. It closes once a command that takes no arguments, or a name, is typed in full, unless that word is also the beginning of another option (`\in` and `\int`).
+- These apply to `.tex` files that are not read-only; `.sty` and `.cls` keep the reading features only.
+- `.tex`, `.sty` and `.cls` files have their own icon (a teal Σ) in the Files panel and on tabs.
+
 ## LaTeX: Editor Support, Stage 1 (Reading)
 
 `.tex` files used to open as plain uncolored text. Modeled on what the TeXiFy plugin shows in IntelliJ, in three stages; this is the first.

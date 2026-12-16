@@ -15,6 +15,7 @@ vi.mock("../../utils/logger", () => ({
 
 import { TexEditorActions } from "./TexEditorActions";
 import { latexSupport } from "./cmLatex";
+import { LATEX_TEST_OPTIONS } from "./latexFixtures";
 
 describe("TexEditorActions", () => {
   let view: EditorView | null = null;
@@ -30,7 +31,7 @@ describe("TexEditorActions", () => {
 
   function mountEditor(doc: string): EditorView {
     view = new EditorView({
-      state: EditorState.create({ doc, extensions: [latexSupport({ isDark: false, codeTheme: "GitHub Light" })] }),
+      state: EditorState.create({ doc, extensions: [latexSupport(LATEX_TEST_OPTIONS)] }),
       parent: document.body,
     });
     return view;

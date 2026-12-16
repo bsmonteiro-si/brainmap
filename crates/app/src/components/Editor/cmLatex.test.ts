@@ -4,6 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { foldable, language } from "@codemirror/language";
 import { latexSupport } from "./cmLatex";
+import { LATEX_TEST_OPTIONS } from "./latexFixtures";
 import { LATEX_SCAN_MAX_CHARS, latexDocField, latexDocOf } from "./cmLatexState";
 import { latexLanguage } from "./cmLatexLanguage";
 import { EMPTY_LATEX_DOC } from "./latexScan";
@@ -24,7 +25,7 @@ describe("latexSupport", () => {
 
   function mount(doc: string): EditorView {
     view = new EditorView({
-      state: EditorState.create({ doc, extensions: [latexSupport({ isDark: true, codeTheme: "GitHub Dark" })] }),
+      state: EditorState.create({ doc, extensions: [latexSupport(LATEX_TEST_OPTIONS)] }),
       parent: document.body,
     });
     return view;
@@ -71,7 +72,7 @@ describe("latexSupport", () => {
         doc: "x",
         extensions: [
           EditorState.languageData.of(() => [{ closeBrackets: { brackets: ["(", "[", "{", "`"] } }]),
-          latexSupport({ isDark: false, codeTheme: "GitHub Light" }),
+          latexSupport(LATEX_TEST_OPTIONS),
         ],
       }),
       parent: document.body,

@@ -30,7 +30,8 @@ import { mermaidDecorations, clearMermaidCache } from "./cmMermaidDecorations";
 import { imageDecorations, clearImageCache } from "./cmImageDecorations";
 import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
 import { latexSupport } from "./cmLatex";
-import { isLatexSource } from "../../utils/fileExtensions";
+import { isLatexSource, isTexFile } from "../../utils/fileExtensions";
+import { useGraphStore } from "../../stores/graphStore";
 
 const ACCENT = "#4a9eff";
 const ACCENT_DARK = "#5aaeFF";
@@ -180,7 +181,14 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
       // Its own language data and key bindings come with it; nothing else here
       // changes for LaTeX. Do not add values that change over time to its
       // options: each one recreates the editor and drops fold state.
-      extensions.push(latexSupport({ isDark, codeTheme }));
+      extensions.push(latexSupport({
+        isDark,
+        codeTheme,
+        path: notePath,
+        document: isTexFile(notePath),
+        readOnly: readOnly ?? false,
+        workspaceFiles: () => useGraphStore.getState().workspaceFiles,
+      }));
     }
 
     if (readOnly) {

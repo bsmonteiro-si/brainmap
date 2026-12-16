@@ -1,10 +1,9 @@
 # LaTeX editor follow-ups
 
-The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ and lands in three stages (`docs/06-architecture.md` § LaTeX editor support). Stage 1 (reading) landed on 2026-12-15.
+The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ and lands in three stages (`docs/06-architecture.md` § LaTeX editor support). Stages 1 (reading) and 2 (typing) landed on 2026-12-15.
 
-## Stages still to land
+## Stage still to land
 
-- Stage 2, typing: `$` pairing with its own rules, `\{` left alone, automatic `\end{...}` on Enter, `\item` continuation, completion of commands, environments, labels, citation keys and `\input` paths.
 - Stage 3, checking and navigating: structural lint (unmatched `\begin`/`\end`, unbalanced braces, duplicate labels, references without a label), Cmd+click on `\input` and `\ref`, `\begin`/`\end` pair highlight, math preview on hover with KaTeX, a build marker in the gutter.
 
 ## Left out of the three stages
@@ -21,3 +20,5 @@ The editor support for `.tex` files is modeled on the TeXiFy plugin for IntelliJ
 - Fold rules on unusual structure (found in the stage 1 code review, none of them throws): a section inside an unclosed environment that is nested in a matched one folds past the outer `\end`; a section fold can hide a `\begin{frame}` and leave its `\end` visible; a title or a `\begin` whose braces close on a later line is partly hidden by its own fold.
 - No test renders `EditorPanel` for a `.tex` file, so the `isTexFile` gate that mounts `TexEditorActions` is only covered by the isolated-app check.
 - Left from the stage 1 review of the scanner and the tokenizer: `\titlespacing*\section{0pt}` (a sectioning command passed without braces) shows as a section titled "0pt"; `${NAME}` placeholders inside `\includegraphics{...}` open math in the scanner but not in the tokenizer; `scanLatex` (about 350 lines) and the tokenizer's `token` (about 140) are long single functions.
+- Left from the stage 2 review: `\input{}` completion offers paths relative to the open file, which is wrong for a section file in a subdirectory (latexmk runs in the root document's directory); Tab pressed while a completion query is still pending, or in the first moment after the popup opens, indents the line; Enter with the cursor inside the braces of `\begin{name}` breaks the line inside the braces; Enter after a `\begin` typed above existing content puts the `\end` right below it, above that content; a hard-wrapped `\item` line gets a new `\item` on Enter (Shift+Enter avoids it).
+- Left from the second stage 2 review: Backspace between the two signs of an existing `$$` display delimiter removes both; typing `a}{b}` by hand through `\frac{|}{}` leaves `\frac{a}{b}{}` (the snippet's second pair stays); the `}` step-over is off while the document has any brace problem.

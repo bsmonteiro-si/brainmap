@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { scanLatex, isOpaqueAt, emptyLatexDoc, latexOutline, EMPTY_LATEX_DOC, type Range } from "./latexScan";
+import { scanLatex, isOpaqueAt, isCursorInOpaque, emptyLatexDoc, latexOutline, EMPTY_LATEX_DOC, type Range } from "./latexScan";
 import { LATEX_SKELETON } from "../../utils/latexSkeleton";
 import { TEMPLATE_LIKE_PREAMBLE } from "./latexFixtures";
 
@@ -165,6 +165,17 @@ describe("scanLatex, comments and verbatim", () => {
   });
 });
 
+describe("isCursorInOpaque", () => {
+  it("counts the end of a comment, and not the start of the next line", () => {
+    const text = "a % note\nb";
+    const doc = scanLatex(text);
+
+    expect(isCursorInOpaque(doc, text.indexOf("\n"), 0)).toBe(true);
+    expect(isCursorInOpaque(doc, text.indexOf("b"), text.indexOf("b"))).toBe(false);
+    expect(isCursorInOpaque(doc, 1, 0)).toBe(false);
+  });
+});
+
 describe("scanLatex, sections", () => {
   it("records levels, titles and positions", () => {
     const text = "\\part{P}\n\\chapter{C}\n\\section{One}\n\\subsection*{Two}\n\\subsubsection[Short]{Three \\emph{long}}\n\\paragraph{Four}\n\\subparagraph{Five}";
@@ -251,9 +262,9 @@ describe("scanLatex, macros", () => {
     const doc = scanLatex("\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand\\N{\\mathbb{N}}\n\\renewcommand*{\\vec}[1]{\\mathbf{#1}}");
 
     expect(doc.macros).toEqual([
-      { name: "\\R", argCount: 0, body: "\\mathbb{R}" },
-      { name: "\\N", argCount: 0, body: "\\mathbb{N}" },
-      { name: "\\vec", argCount: 1, body: "\\mathbf{#1}" },
+      { name: "\\R", argCount: 0, optionalFirst: false, body: "\\mathbb{R}" },
+      { name: "\\N", argCount: 0, optionalFirst: false, body: "\\mathbb{N}" },
+      { name: "\\vec", argCount: 1, optionalFirst: false, body: "\\mathbf{#1}" },
     ]);
   });
 
@@ -261,8 +272,8 @@ describe("scanLatex, macros", () => {
     const doc = scanLatex(`\\newcommand{\\a}[2][x]{#1#2}\n\\newcommand{\\b}{${"y".repeat(400)}}`);
 
     expect(doc.macros).toEqual([
-      { name: "\\a", argCount: 2, body: null },
-      { name: "\\b", argCount: 0, body: null },
+      { name: "\\a", argCount: 2, optionalFirst: true, body: null },
+      { name: "\\b", argCount: 0, optionalFirst: false, body: null },
     ]);
   });
 
@@ -270,8 +281,8 @@ describe("scanLatex, macros", () => {
     const doc = scanLatex("\\DeclareMathOperator{\\Tr}{Tr}\n\\DeclareMathOperator*{\\argmax}{arg\\,max}");
 
     expect(doc.macros).toEqual([
-      { name: "\\Tr", argCount: 0, body: "\\operatorname{Tr}" },
-      { name: "\\argmax", argCount: 0, body: "\\operatorname*{arg\\,max}" },
+      { name: "\\Tr", argCount: 0, optionalFirst: false, body: "\\operatorname{Tr}" },
+      { name: "\\argmax", argCount: 0, optionalFirst: false, body: "\\operatorname*{arg\\,max}" },
     ]);
   });
 

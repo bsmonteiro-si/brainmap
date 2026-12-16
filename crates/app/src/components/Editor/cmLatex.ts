@@ -8,9 +8,11 @@ import { Prec, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { log } from "../../utils/logger";
 import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
+import { latexCompletion } from "./cmLatexCompletion";
 import { latexFolding } from "./cmLatexFold";
 import { latexLanguage } from "./cmLatexLanguage";
 import { latexStyledText } from "./cmLatexStyledText";
+import { latexTyping } from "./cmLatexTyping";
 import { LATEX_SCAN_MAX_CHARS, latexDocField } from "./cmLatexState";
 
 /** Records that a document was over the scan limit when its editor was created. */
@@ -27,9 +29,19 @@ export interface LatexSupportOptions {
   isDark: boolean;
   /** The user's code theme label; LaTeX uses the colors of markdown code blocks. */
   codeTheme: string;
+  /** Workspace-relative path of the file. */
+  path: string;
+  /** A document (`.tex`), which gets the typing aids and completion; packages
+   * and classes (`.sty`, `.cls`) get the reading features only. */
+  document: boolean;
+  readOnly: boolean;
+  /** The workspace's files, read when completion needs them. A getter, so
+   * that the list is not a reason to recreate the editor. */
+  workspaceFiles: () => readonly string[];
 }
 
-export function latexSupport({ isDark, codeTheme }: LatexSupportOptions): Extension {
+export function latexSupport(options: LatexSupportOptions): Extension {
+  const { isDark, codeTheme, path, document, readOnly, workspaceFiles } = options;
   return [
     // High precedence: the language's own data (the brackets that auto-close,
     // the comment token) must win over the editor-wide language data wherever
@@ -43,5 +55,6 @@ export function latexSupport({ isDark, codeTheme }: LatexSupportOptions): Extens
     scanLimitNotice,
     latexFolding(),
     latexStyledText(),
+    document && !readOnly ? [latexTyping(), latexCompletion({ path, workspaceFiles })] : [],
   ];
 }

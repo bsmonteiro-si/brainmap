@@ -3,6 +3,7 @@ import { within } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { latexSupport } from "./cmLatex";
+import { LATEX_TEST_OPTIONS } from "./latexFixtures";
 import { latexStyledText, styledTextRanges } from "./cmLatexStyledText";
 import { latexDocField } from "./cmLatexState";
 import { scanLatex } from "./latexScan";
@@ -80,7 +81,7 @@ describe("latexStyledText in an editor", () => {
     view = new EditorView({
       state: EditorState.create({
         doc: "\\section{Intro}\n\\textbf{}",
-        extensions: [latexSupport({ isDark: false, codeTheme: "GitHub Light" })],
+        extensions: [latexSupport(LATEX_TEST_OPTIONS)],
       }),
       parent: document.body,
     });

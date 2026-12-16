@@ -1,7 +1,18 @@
 /**
- * LaTeX documents shared by the tests of the scanner, the tokenizer and the
- * lint rules. Test support only: nothing in the app imports this file.
+ * LaTeX documents and editor options shared by the tests. Test support only:
+ * nothing in the app imports this file.
  */
+import type { LatexSupportOptions } from "./cmLatex";
+
+/** Options for `latexSupport` in tests: a writable document with no workspace files. */
+export const LATEX_TEST_OPTIONS: LatexSupportOptions = {
+  isDark: false,
+  codeTheme: "GitHub Light",
+  path: "book/main.tex",
+  document: true,
+  readOnly: false,
+  workspaceFiles: () => [],
+};
 
 /** A preamble with the kinds of low-level code real documents carry: font size
  * redefinitions under `\makeatletter`, engine conditionals, Lua code, section

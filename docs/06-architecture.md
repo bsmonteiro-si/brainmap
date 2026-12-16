@@ -616,7 +616,7 @@ Update this section when the latexmk flags, the search directories, the root or 
 
 ## LaTeX editor support
 
-A `.tex`, `.sty` or `.cls` file opens in the raw editor (`MarkdownEditor` with `raw`), which adds `latexSupport(...)` from `components/Editor/cmLatex.ts` for these files and nothing else. The feature set follows what the TeXiFy plugin shows in IntelliJ. It is delivered in three stages: reading (done), typing, checking and navigating; see `.claude/reviews/archive/latex-editor-support-plan.md` and `.claude/todo/latex-editor-follow-ups.md`.
+A `.tex`, `.sty` or `.cls` file opens in the raw editor (`MarkdownEditor` with `raw`), which adds `latexSupport(...)` from `components/Editor/cmLatex.ts` for these files and nothing else. The feature set follows what the TeXiFy plugin shows in IntelliJ. It is delivered in three stages: reading (done), typing (done), checking and navigating; see `.claude/reviews/archive/latex-editor-support-plan.md` and `.claude/todo/latex-editor-follow-ups.md`.
 
 ### Modules
 
@@ -626,7 +626,8 @@ A `.tex`, `.sty` or `.cls` file opens in the raw editor (`MarkdownEditor` with `
 | `cmLatexLanguage.ts` | The tokenizer (`StreamParser`) behind the syntax colors. |
 | `cmLatexState.ts` | `latexDocField`, the `StateField<LatexDoc>`, and `latexDocOf(state)`. |
 | `cmLatex.ts` | `latexSupport(opts)`, the single entry point. |
-| `cmLatexFold.ts`, `cmLatexStyledText.ts` | One feature each: a pure function with the logic and a thin extension around it. |
+| `cmLatexFold.ts`, `cmLatexStyledText.ts`, `cmLatexTyping.ts`, `cmLatexCompletion.ts` | One feature each: a pure function with the logic and a thin extension around it. |
+| `latexCommands.ts` | The commands and environments completion offers. Data only. |
 | `TexEditorActions.tsx` | "Build PDF" and the outline in the header of a `.tex` file. |
 | `latexFixtures.ts` | Documents shared by the tests. Not imported by the app. |
 
@@ -666,6 +667,23 @@ CodeMirror's legacy `stex` mode emits error tokens for valid LaTeX (a period or 
 - The language's own data sets the brackets that auto-close to `( [ {`, without the backtick the raw editor adds for other files, because a backtick opens a LaTeX quote. The language is installed at high precedence so that this holds wherever `latexSupport` sits in the editor's extension list.
 - `latexSupport` puts the class `cm-latex` on the editor element. Every LaTeX rule in `App.css` is scoped to it, so folds in markdown notes keep their look.
 
+### Features, stage 2
+
+For `.tex` files that are not read-only (`document && !readOnly` in `latexSupport`).
+
+- Pairing (`latexInput`, an input handler at high precedence, ahead of CodeMirror's `closeBrackets`):
+  - An opening bracket typed after an unescaped backslash is inserted alone.
+  - `}` in front of a `}` steps over it when the scan reports no brace problem: a new brace could only be a stray. This is how the user types through braces a completion inserted, which `closeBrackets` does not track. Not in opaque text, whose braces the scan does not count.
+  - `$` wraps a selection. Inside math opened by `$` earlier in the paragraph (`isInsideDollarMath`: an odd number of unescaped, non-opaque `$` between the start of the paragraph and the cursor, reading back at most 200 lines) it steps over a following `$` or is inserted alone. Outside, it opens a pair when what follows is the end of the line, a blank or closing punctuation. After a backslash and in opaque text it is left to the editor. One unbalanced `$` earlier in a paragraph inverts the rule for the rest of that paragraph, and a list written without blank lines is one paragraph.
+- Backspace (`latexBackspace`) between the two signs of an empty pair, where the first is an opener, removes both.
+- Enter, two key bindings at high precedence that fall through when their conditions do not hold. Shift+Enter is not bound and stays a plain newline.
+  - `latexEnterAfterBegin`: the cursor is at the end of a line that ends in `\begin{name}` and its arguments (one level of nested braces), the `\begin` is not opaque, and the scan reports an unclosed `\begin` of that name. It inserts a line and `\end{name}`. The line is indented by the indent unit, except for the verbatim environments, where the indent would print. `document` is closed only when nothing but blanks follows, since text after `\end{document}` is ignored. A document over the scan limit has no problems recorded, so no `\end` is added there.
+  - `latexEnterInList`: the innermost environment around the cursor, closed or still open, is `itemize`, `enumerate` or `description` (the environment comes from the scan, so there is no continuation in a document over the scan limit). At the end of an `\item` line with text (a label alone is not text) it starts the next item. On a line that is exactly an indent and `\item ` right below another item, which is what a continuation leaves, it removes the `\item` as its own undo step. Any other `\item` line gets a plain newline, and so does one that ends in a comment (the cursor is then in opaque text).
+- Completion (`latexCompletionSource`): by the last 300 characters before the cursor on the line. Inside the braces of `\begin`/`\end`, of a reference command, a citation command or an input command it offers environments, labels, `\bibitem` keys or workspace `.tex` paths relative to the open file; after a backslash and at least one letter (or on request) it offers `latexCommands.ts` and the document's macros. The result covers the word before the cursor, and the letters after it only when the two together are an existing option (the cursor is inside a command or name that is then replaced whole); the popup filters on the whole range, so a command typed in front of other letters must be matched by what was typed. A command gets braces and tab stops unless a brace already follows it; a document macro gets them for its mandatory arguments. Nothing is offered in opaque text (`isCursorInOpaque`, which counts the end of a comment). Nothing is offered either at the end of a word that is a complete option, inserts nothing more than itself and begins no other; the same test is the result's `validFor`, so an open popup closes when the word becomes complete. The workspace file list is read through a getter when completion runs.
+- Snippets end in a last tab stop after the braces, so Tab leaves them. No snippet uses the same numbered stop twice: linked stops need multiple selections, which the editor does not enable. `\begin` therefore completes to `\begin{}` only, and the `\end` comes from Enter.
+- The popup is configured with `selectOnOpen: false`: with `activateOnTyping`, a selected first option would turn Enter into "accept". Tab is bound, at the precedence of the completion and snippet key maps, to "accept the first option when none is selected", so it also works inside an unfinished snippet.
+- Opaque positions and brace problems come from the scan, so in a document over the limit `$` pairs inside comments too and `}` always steps over a `}`.
+
 ### Maintenance
 
 - A new feature reads `latexDocOf(state)`. If it needs something the scan does not record, add it to `LatexDoc` and to the scan; do not scan again.
@@ -673,4 +691,6 @@ CodeMirror's legacy `stex` mode emits error tokens for valid LaTeX (a period or 
 - Never add an error or invalid token to the tokenizer.
 - After changing the scanner, run it over a body of real documents and look at the problems it reports; a false error on a valid document is the costly failure. Update the measured times above when the scan changes shape. `latexScan.property.test.ts` holds timing tests for inputs that once took quadratic time (nested references, `\end` with no `\begin`, `\verb` delimiters that never close); add one for any new construct that looks ahead or walks a stack.
 - Tests of the tokenizer must drive it as CodeMirror does. The helper in `cmLatexLanguage.test.ts` calls `blankLine` for a zero-length line only, and two tests go through the real `latexLanguage` and its parse tree.
+- A snippet in `latexCommands.ts` must not have a backslash right before a brace (`\{` is an escaped brace in CodeMirror's snippet syntax) and must not repeat a numbered stop. `cmLatexTyping.test.ts` expands every snippet.
+- Tests that drive typing send one character at a time through the editor's input handlers and keys through `runScopeHandlers`, with the editor's own key map, history and `closeBrackets` installed after `latexSupport`, as `MarkdownEditor` does (`cmLatexTyping.test.ts`). The completion popup can be opened in jsdom once `Range.prototype.getClientRects` and `getBoundingClientRect` are stubbed, which that file does. A check in the running app must also type one character per task: several characters inserted in one task reach the editor as a paste and skip the handlers.
 - Update this section when a stage lands, when a shared rule changes, or when the size limit moves.
