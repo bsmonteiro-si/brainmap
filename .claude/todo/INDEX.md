@@ -37,3 +37,4 @@
 - [LaTeX editor follow-ups](latex-editor-follow-ups.md) — stages 2 and 3 of the editor support, then symbol folding, SyncTeX, `.bib`, cross-file labels, spell check (frontend, feature)
 - [Opening a CRLF file calls `onChange` at mount](crlf-file-marked-dirty-on-open.md) — content sync replaces the normalized document, the file shows as dirty and would be saved with LF (editor, bug, unverified)
 - [Fold key chords may collide with history navigation](fold-keys-may-collide-with-history-navigation.md) — `App.tsx` handles Cmd+`[`/`]` without checking Alt or Shift (editor, unverified)
+- [List hanging indent follow-ups](list-hanging-indent-gaps.md) — continuation paragraphs, blockquote lists, narrow panes, indented-code look-alikes; also `e2e-app.sh stop` leaving processes (editor, polish)

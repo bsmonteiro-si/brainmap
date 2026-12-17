@@ -2,6 +2,15 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Editor: Hanging Indent for List Items
+
+- In the markdown editor, the wrapped rows of a list item start under the item's text and no longer at the left edge, at every nesting depth. This covers bullets, ordered items (`1.`, `1)`, and the `a.` and `iv.` markers that Tab produces) and task items, with spaces or tabs as indentation, and list lines inside callouts.
+- Items marked `a.` or `iv.` now also have the line height of the other list lines. They were left out of list spacing before.
+- The widths are measured in the editor font at the zoomed size, so items align in proportional fonts and under UI zoom (checked from 70% to 200%), and again after a bundled font finishes loading. A task line is indented by its checkbox, also while the cursor is on it and the typed `- [ ]` is shown.
+- Leading whitespace beyond 32 columns does not add to the indent.
+- How it works and how to check it: `docs/06-architecture.md` § Markdown list lines.
+- Not covered: continuation paragraphs indented under an item and list items inside a blockquote still wrap to the left edge (`.claude/todo/list-hanging-indent-gaps.md`).
+
 ## LaTeX: Editor Support, Stage 3 (Checking and Navigating)
 
 - Structural problems are underlined in `.tex` files, with the message on hover: a `\begin` without its `\end` and the reverse, a brace that is never closed or closes nothing (errors), a `\label` defined twice, and a `\ref` to a label that does not exist (warnings). References are checked only in a document that has `\documentclass`, reads no other file and defines no macro that makes labels; a `label=` option (listings, tcolorbox, thmtools) counts as a label.

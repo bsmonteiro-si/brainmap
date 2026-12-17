@@ -22,8 +22,10 @@ import { scanFencedBlocks } from "./cmMarkdownDecorations";
  *   Pattern avoids false positives on common words like dim. mix. vim. mid.
  */
 const ROMAN_PAT = "(?:x{1,3}(?:ix|iv|v?i{0,3})?|ix|iv|v(?:i{1,3})?|i{1,3})";
-const ORDERED_RE = new RegExp(`^(\\s*)(\\d+|[a-z]|${ROMAN_PAT})\\. `);
+export const ORDERED_RE = new RegExp(`^(\\s*)(\\d+|[a-z]|${ROMAN_PAT})\\. `);
 
+// Which lines get this widget, and its width in App.css, are mirrored by
+// listLineIndent in cmListSpacing.ts and the --list-marker rules. Change them together.
 class OrderedMarkerWidget extends WidgetType {
   constructor(readonly text: string) { super(); }
 

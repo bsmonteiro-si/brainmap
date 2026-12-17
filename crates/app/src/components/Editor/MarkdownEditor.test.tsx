@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "@testing-library/react";
 import type { EditorView } from "@codemirror/view";
 import { language } from "@codemirror/language";
@@ -14,6 +14,7 @@ vi.mock("../../api/bridge", () => ({
 import { MarkdownEditor } from "./MarkdownEditor";
 import { latexDocField } from "./cmLatexState";
 import { latexLanguage } from "./cmLatexLanguage";
+import { useUIStore } from "../../stores/uiStore";
 
 /** Mounts the editor and returns the CodeMirror view it created. */
 function mountEditor(props: { notePath: string; raw?: boolean; content?: string; readOnly?: boolean }): EditorView {
@@ -70,5 +71,38 @@ describe("MarkdownEditor, LaTeX wiring", () => {
 
     expect(view.state.field(latexDocField, false)).toBeUndefined();
     expect(view.state.facet(language)).not.toBe(latexLanguage);
+  });
+});
+
+describe("MarkdownEditor, list indents", () => {
+  const before = useUIStore.getState();
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useUIStore.setState({
+      editorFontFamily: before.editorFontFamily,
+      editorFontSize: before.editorFontSize,
+      uiZoom: before.uiZoom,
+    });
+  });
+
+  it("measures list indents in the editor font at the zoomed size", () => {
+    const measuredIn: string[] = [];
+    class FakeCanvas {
+      getContext() {
+        let font = "";
+        return {
+          get font() { return font; },
+          set font(value: string) { font = value; },
+          measureText: (text: string) => { measuredIn.push(font); return { width: text.length }; },
+        };
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", FakeCanvas);
+    useUIStore.setState({ editorFontFamily: "Test Font", editorFontSize: 14, uiZoom: 1.5 });
+
+    mountEditor({ notePath: "Concepts/list.md", content: "- item" });
+
+    expect(measuredIn).toContain("21px Test Font");
   });
 });

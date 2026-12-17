@@ -1372,12 +1372,29 @@ body {
   line-height: 1.7;
 }
 
-/* Extra vertical spacing for list lines in CodeMirror edit/raw views.
-   Uses line-height (not margin/padding) to avoid breaking CM6 hit-testing. */
-.editor-body .cm-editor .cm-list-line { line-height: 2.2; }
+/* List lines in the CodeMirror edit view (cmListSpacing.ts).
+   Vertical spacing uses line-height: vertical margin or padding on a line
+   breaks CM6 hit-testing. Wrapped rows hang under the item's text: the line is
+   padded on the left by the width of everything before the text (--list-hang)
+   and its first row is pulled back by the same amount. --list-text (leading
+   whitespace and typed characters) and --list-marker-text come from the line
+   decoration; --list-marker is set by the marker rules below, next to the
+   widgets they measure. --list-base is the left padding the line would have
+   without the hang: 6px from CM6, more inside a callout. */
+.editor-body .cm-editor .cm-list-line {
+  line-height: 2.2;
+  --list-hang: calc(var(--list-text, 1ch) + var(--list-marker, 0px));
+  padding-left: calc(var(--list-base, 6px) + var(--list-hang));
+  text-indent: calc(-1 * var(--list-hang));
+}
+/* text-indent is inherited and would shift the content of inline-block
+   widgets. Resetting the line's children covers everything inside them. */
+.editor-body .cm-editor .cm-list-line > * { text-indent: 0; }
 
-/* Indent callout left border to align with regular text */
-.editor-body .cm-editor .cm-callout-line { margin-left: 6px !important; }
+/* Indent callout left border to align with regular text. --list-base repeats
+   the paddingLeft of .cm-callout-line in cmCalloutDecorations.ts, for list
+   lines inside a callout. */
+.editor-body .cm-editor .cm-callout-line { margin-left: 6px !important; --list-base: 14px; }
 
 /* ── Markdown element decorations in CodeMirror edit mode ── */
 .editor-body .cm-editor .cm-hr-widget {
@@ -2084,6 +2101,22 @@ body {
   font-weight: 600;
   font-size: 0.95em;
 }
+/* What the list line reserves for its marker (--list-marker, in the line's own
+   em). The bullet and the checkbox have fixed widths, repeated here: change
+   them together with the widgets. An ordered marker is as wide as its text,
+   which the line decoration measures (--list-marker-text). The line and the
+   widget apply the same expression to it, each in its own em, so the widget
+   is exactly as wide as the room the line reserves. Do not register these
+   properties with @property to inherit a resolved length instead: WebKit
+   applies the UI zoom twice to a registered length. */
+.editor-body .cm-editor .cm-list-bullet { --list-marker: calc(0.9 * 1.6em); }
+.editor-body .cm-editor .cm-list-ordered {
+  --list-marker: calc(0.95 * max(1.6em, var(--list-marker-text, 2ch) + 0.4em));
+}
+.editor-body .cm-editor .cm-list-ordered .cm-ordered-marker-widget {
+  min-width: max(1.6em, calc(var(--list-marker-text, 2ch) + 0.4em));
+}
+.editor-body .cm-editor .cm-list-task { --list-marker: 22px; }
 .editor-body .cm-editor .cm-arrow-widget {
   color: var(--arrow-color, var(--accent));
 }

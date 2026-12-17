@@ -67,6 +67,8 @@ export function scanCheckboxes(doc: Text): CheckboxMatch[] {
 // ---------------------------------------------------------------------------
 // Widget
 // ---------------------------------------------------------------------------
+// Which lines get this widget, and its width in App.css, are mirrored by
+// listLineIndent in cmListSpacing.ts and the --list-marker rules. Change them together.
 class CheckboxWidget extends WidgetType {
   constructor(readonly checked: boolean) {
     super();

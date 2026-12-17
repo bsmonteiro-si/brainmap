@@ -160,7 +160,8 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
         syntaxHighlighting(buildCodeHighlight(resolveCodeTheme(codeTheme, isDark))),
         linkNavigation(notePath),
         calloutDecorations(),
-        listSpacing(),
+        // Text is laid out at the zoomed size; uiZoom recreates the editor.
+        listSpacing({ family: editorFontFamily, sizePx: editorFontSize * uiZoom }),
         markdownDecorations(),
         checkboxDecorations(),
         bulletDecorations(bulletStyle),

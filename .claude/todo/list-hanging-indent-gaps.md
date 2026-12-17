@@ -1,0 +1,23 @@
+# Follow-ups from the list hanging indent
+
+Noticed on 2026-12-17 while adding the hanging indent for list lines (`cmListSpacing.ts`, `.cm-list-line` in `App.css`, `docs/06-architecture.md` § Markdown list lines). Left out because each is beyond the request.
+
+- A continuation paragraph indented under a list item (a line that starts with whitespace and has no marker) wraps to the left edge. It could hang by its own leading whitespace, but an indented code block looks the same to a line-based check.
+- A list item inside a blockquote (`> - item`) is not a list line for any of the list extensions, so it has no bullet widget, no list line height and no hanging indent.
+- The list regexes are repeated across `cmListSpacing.ts`, `cmBulletDecorations.ts`, `cmCheckboxDecorations.ts`, `cmOrderedListDecorations.ts` and `cmListNesting.ts`, and they disagree on what an ordered marker is. `listLineIndent` has to mirror what the other three replace with widgets; a shared scanner would remove that coupling.
+- An ordered task item (`1. [ ] text`) is covered by two replace decorations that overlap, one from the checkbox extension and one from the ordered marker extension. It renders as a checkbox today, and the hanging indent assumes that.
+- A list-looking line that the markdown parser reads as indented code (four or more columns past its container after a blank line or a heading) is set in the monospace code style at 0.88em, but its indent is measured in the editor font. The code review measured it 4 to 6px off in a monospace editor font and 12 to 20px off in Georgia. It was misplaced before the change too.
+- The cap on the indent (`MAX_HANG_COLS`) is in columns and does not know the pane's width. In a 240px pane, the default editor width on the Graph tab, an item behind 24 spaces overflows the scroller and takes 90 rows. `min(hang, 40%)` does not work, because percentages resolve against different widths in `padding-left` and `text-indent`. `container-type: inline-size` on `.cm-scroller` with `min(var(--list-hang), 40cqw)` worked in a WebKit harness and was not tried in the app.
+- A line that starts with `e. g.` or `i. e.` gets the ordered marker widget (`ORDERED_RE` accepts any single letter), and so now also the list line height and the hanging indent.
+- Marker widget widths are written twice in `App.css` for the bullet and the checkbox: once on the widget and once as `--list-marker` on the line.
+- The widths are measured with `OffscreenCanvas`, which WebKit has from Safari 16.4. Without it they fall back to `ch`, which is wrong for proportional fonts. A detached `<canvas>` element would work there; it was avoided because jsdom logs an error for `getContext` on one. No `minimumSystemVersion` is set for the app.
+- At 50% UI zoom the code review measured a few lines 1.2 to 2.2 screen pixels off. From 70% to 200% everything was within about 1px.
+- There is no E2E test for the alignment, the height map and clicks on wrapped rows. They were checked by hand in WebKit (see the Maintenance list of the architecture section). The isolated instance runs in the background, where `requestAnimationFrame` does not fire, so such a test has to call `view.measure()` itself.
+- `.cm-callout-header` and `.cm-callout-last` have vertical padding on the line (`cmCalloutDecorations.ts`), which the CodeMirror spacing rule in `CLAUDE.md` forbids. The code review measured the callout header line at 30px in the DOM against 36px in CodeMirror's height map, the same before this change. Whether clicks near callouts land correctly was not checked.
+- In Playwright WebKit with Georgia as the editor font, ArrowDown and ArrowUp got stuck at a wrap boundary (column 99 of a `1) ` line), at zoom 1 and 1.5. It happens without this change too and was not tried in the app.
+- The line that holds the selection head, when scrolled far out of view, is rendered without `cm-list-line`, because `view.visibleRanges` does not include it. Heights stayed consistent; same before this change.
+
+## Outside the editor
+
+- `./scripts/e2e-app.sh stop` reported "Stopped." twice on 2026-12-17 and left both `vite --port 1520` and `target/debug/brainmap-app` running, reparented to pid 1. The next `start` then died with "Port 1520 is already in use". The script kills the process group of the recorded `npx tauri dev` pid; the two children were not in it.
+- The `take_screenshot` command of the isolated instance's socket returned a picture of the installed `/Applications/BrainMap.app` window on one call, while that app was also running. It seems to pick a window by name. Screenshots from the isolated instance cannot be trusted while another BrainMap window is open.

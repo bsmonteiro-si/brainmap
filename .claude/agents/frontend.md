@@ -16,7 +16,7 @@ You are a teammate responsible for the React/TypeScript frontend of BrainMap. Yo
 
 - **Logging**: `import { log } from "../utils/logger"`. Use `log.debug(target, msg, fields?)`. NEVER use `console.log` / `console.debug` — they don't reach the log file.
 - **Stale async guard**: All async callbacks must check the current path/note still matches before applying state: `if (get().activeNote?.path === path) { set(...) }`.
-- **CodeMirror spacing**: NEVER add `margin` or `padding` to `.cm-line` elements — breaks mouse hit-testing. Use block widget decorations with `estimatedHeight` getter.
+- **CodeMirror spacing**: NEVER add vertical `margin` or `padding` to `.cm-line` elements to space lines — breaks mouse hit-testing. Use block widget decorations with `estimatedHeight` getter. Horizontal padding from a line decoration is fine (list lines hang this way, `cmListSpacing.ts`). Never change a line's geometry through a style CodeMirror does not see change (a CSS variable set on the editor after layout): the height map goes stale.
 - **CSS specificity**: Check for conflicts with parent rules before writing new styles. React Flow internal styles have high specificity. Use `!important` only as documented in existing patterns.
 - **Tab kinds**: `"note"`, `"plain-file"`, `"untitled"`, `"pdf"`, `"excalidraw"`, `"canvas"`, `"video"`. New file types follow the custom tab kind pattern in `docs/extension-guides/add-file-type-editor.md`.
 - **Plain files parity**: All file operations must handle both `activeNote` AND `activePlainFile` — never assume only formatted notes.

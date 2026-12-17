@@ -219,7 +219,7 @@ export function clearMyCache(): void {
 - [ ] Widget container: `.editor-body .cm-editor .cm-my-widget`
 - [ ] Loading state: `.cm-my-loading` (muted italic)
 - [ ] Error state: `.cm-my-error` (red monospace with tinted background)
-- [ ] **NEVER add margin or padding to `.cm-line` elements** — breaks CM6 mouse hit-testing
+- [ ] **NEVER add vertical margin or padding to `.cm-line` elements** — breaks CM6 mouse hit-testing. A width that moves a line must reach it through its line decoration, never through a style set on the editor after layout (see `docs/06-architecture.md` § Markdown list lines)
 
 ### 16. (Optional) Add a configurable setting
 

@@ -19,6 +19,8 @@ const CHECKBOX_RE = /^(\s*(?:[-*+]|\d+[.)]) )\[([ xX]?)\]/;
 /** Hardcoded to match cmListNesting.ts INDENT = "    " (4 spaces). */
 const INDENT_SIZE = 4;
 
+// Which lines get this widget, and its width in App.css, are mirrored by
+// listLineIndent in cmListSpacing.ts and the --list-marker rules. Change them together.
 class BulletWidget extends WidgetType {
   constructor(readonly char: string) { super(); }
 
