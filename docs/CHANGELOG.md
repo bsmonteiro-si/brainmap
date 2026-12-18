@@ -2,6 +2,17 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Settings: Redesigned Modal
+
+- Settings opens on an overview: four quick toggles (line numbers, line wrapping, spell check, canvas minimap) and an illustrated tile per area with its number of settings.
+- Each area has a sidebar entry with a colored icon, and its settings are grouped in cards. Checkboxes became switches, short choices became button groups (Excalidraw and canvas themes, indent size, bold weight, bullet style, canvas background, edge style, card and group border styles), arrow types became chips, and the theme is picked from a gallery of miniatures drawn in each theme's own colors.
+- The Editor and Formatting areas show a live preview of a note, rendered by the editor's own extensions, that follows font, size, code theme, bullets, arrows, citation styles and emphasis tints as they change.
+- A search field (⌘F) finds any of the 76 settings by name, card, area or keyword, word by word ("sticky color"), and jumps to it.
+- The modal takes focus when it opens and keeps it: Tab stays inside it, keys pressed in it no longer reach the editor or the canvas behind it, Escape clears the search before closing, and ⌘Z in the search field no longer undoes a file operation.
+- The modal is larger by default (1080 × 720, capped at 94% of the window and adjusted for UI zoom). A saved size smaller than 760 × 480, such as the old modal's default, is ignored until the modal is resized again.
+- Fixed: a Light panel theme override reset the interface and editor fonts in that panel to their defaults.
+- Code Theme moved from General to Editor. How it is built: `docs/06-architecture.md` § Settings modal.
+
 ## Editor: Hanging Indent for List Items
 
 - In the markdown editor, the wrapped rows of a list item start under the item's text and no longer at the left edge, at every nesting depth. This covers bullets, ordered items (`1.`, `1)`, and the `a.` and `iv.` markers that Tab produces) and task items, with spaces or tabs as indentation, and list lines inside callouts.

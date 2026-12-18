@@ -60,10 +60,11 @@ Current inline types: `source`, `example`, `math`, `attention`.
 
 ### 5. Settings UI
 
-- [ ] `crates/app/src/components/Settings/SettingsModal.tsx`:
-  - Import `YOURTYPE_STYLE_OPTIONS` and `YourTypeStyle` type.
+- [ ] `crates/app/src/components/Settings/settingsRegistry.ts`: add `{ id: "formatting.yourtypeStyle", section: "formatting", card: "Citations", label: "YourType", keywords: ["citation"] }` after the Attention entry.
+- [ ] `crates/app/src/components/Settings/sections/FormattingSection.tsx`:
+  - Import `YOURTYPE_STYLE_OPTIONS`.
   - Add store selectors for `yourtypeStyle` and `setYourTypeStyle`.
-  - Add a settings row with a `<select>` dropdown, mirroring the Source/Example rows.
+  - Add `<SettingRow id="formatting.yourtypeStyle"><SelectControl … /></SettingRow>` in the Citations card, mirroring the Source/Example rows. Add one `[!yourtype …]` citation to `PREVIEW_SAMPLE` in `SettingsEditorPreview.tsx` so the live preview shows it.
 
 ### 6. CSS Styles
 

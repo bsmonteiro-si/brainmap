@@ -365,7 +365,9 @@ interface UIState {
   createFolderDialogOpen: boolean;
   createFolderInitialPath: string | null;
   settingsOpen: boolean;
-  settingsSize: { width: number; height: number };
+  /** The size the user last resized Settings to, or null. The modal draws at
+   *  resolveSettingsSize(settingsSize, viewport), see Settings/settingsSize.ts. */
+  settingsSize: { width: number; height: number } | null;
   settingsPosition: { x: number; y: number } | null;
   showEdgeLabels: boolean;
   showLegend: boolean;
@@ -765,7 +767,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   createFolderDialogOpen: false,
   createFolderInitialPath: null,
   settingsOpen: false,
-  settingsSize: storedPrefs.settingsSize ?? { width: 640, height: Math.round(window.innerHeight * 0.5) },
+  settingsSize: storedPrefs.settingsSize ?? null,
   settingsPosition: null,
   showEdgeLabels: false,
   showLegend: false,

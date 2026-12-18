@@ -1,101 +1,26 @@
 import { useRef, useEffect } from "react";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { markdown } from "@codemirror/lang-markdown";
-import { GFM } from "@lezer/markdown";
 import { defaultKeymap, history, historyKeymap, redo, indentWithTab } from "@codemirror/commands";
-import { syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
+import { indentUnit } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { tags } from "@lezer/highlight";
 import { useUIStore, THEME_BASE } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { linkNavigation } from "./cmLinkNavigation";
 import { formattingKeymap } from "./cmFormatting";
-import { calloutDecorations } from "./cmCalloutDecorations";
 import { editorContextMenu } from "./cmContextMenu";
 import { findTableRange, formatTableInView } from "./cmMarkdownDecorations";
-import { listSpacing } from "./cmListSpacing";
-import { markdownDecorations } from "./cmMarkdownDecorations";
-import { checkboxDecorations } from "./cmCheckboxDecorations";
-import { bulletDecorations } from "./cmBulletDecorations";
-import { orderedListDecorations } from "./cmOrderedListDecorations";
-import { arrowDecorations } from "./cmArrowDecorations";
+import { darkEditorTheme, markdownDecorationExtensions, markdownLanguageExtensions, patchCMScaleDetection } from "./cmMarkdownDisplay";
 import { listNestingKeymap } from "./cmListNesting";
 import { smartPaste } from "./cmSmartPaste";
 import { createSlashAutocompletion } from "./cmSlashCommands";
 import { headingFoldService } from "./cmHeadingFold";
 import { mermaidDecorations, clearMermaidCache } from "./cmMermaidDecorations";
 import { imageDecorations, clearImageCache } from "./cmImageDecorations";
-import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
 import { latexSupport } from "./cmLatex";
 import { isLatexSource, isTexFile } from "../../utils/fileExtensions";
 import { useGraphStore } from "../../stores/graphStore";
-
-const ACCENT = "#4a9eff";
-const ACCENT_DARK = "#5aaeFF";
-
-/** Custom dark theme that defers to CSS variables for selection colors
- *  instead of the bundled oneDark which hard-codes them. */
-const darkEditorTheme = EditorView.theme({
-  "&": {
-    backgroundColor: "var(--bg-primary)",
-    color: "var(--text-primary)",
-  },
-  ".cm-content": { caretColor: "var(--accent)" },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--accent)" },
-  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
-    backgroundColor: "var(--selection-bg)",
-  },
-  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
-    backgroundColor: "var(--selection-bg-focused)",
-  },
-  ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent) 5%, transparent)" },
-  ".cm-gutters": {
-    backgroundColor: "var(--bg-secondary)",
-    color: "var(--text-muted)",
-    borderRight: "1px solid var(--border-color)",
-  },
-  ".cm-activeLineGutter": { backgroundColor: "var(--bg-tertiary)" },
-}, { dark: true });
-
-function buildMarkdownHighlight(isDark: boolean) {
-  const accent = isDark ? ACCENT_DARK : ACCENT;
-  return HighlightStyle.define([
-    { tag: tags.heading1, fontSize: "1.5em", fontWeight: "700", color: accent },
-    { tag: tags.heading2, fontSize: "1.3em", fontWeight: "600", color: accent },
-    { tag: tags.heading3, fontSize: "1.15em", fontWeight: "600", color: accent },
-    { tag: tags.heading4, fontSize: "1.05em", fontWeight: "600", color: accent },
-    { tag: tags.emphasis, fontStyle: "italic", color: "var(--italic-color)" },
-    { tag: tags.strong, fontWeight: "var(--bold-weight)", color: "var(--bold-color)" },
-    { tag: tags.strikethrough, textDecoration: "line-through", color: isDark ? "#888" : "#999" },
-    { tag: tags.monospace, fontFamily: "ui-monospace, 'Menlo', 'Monaco', 'Consolas', monospace", fontSize: "0.88em" },
-  ]);
-}
-
-// Patch offsetWidth/offsetHeight on the CM DOM element so that CodeMirror's
-// internal getScale() detects the CSS zoom factor. In WKWebView, both
-// getBoundingClientRect and offsetWidth scale with ancestor CSS zoom, making
-// getScale() return 1.0.  By dividing out the zoom from offsetWidth/Height,
-// getScale() returns the zoom factor Z, and CM correctly adjusts mouse
-// coordinates: (clientX - rect.left) / Z = correct CSS offset.
-function patchCMScaleDetection(dom: HTMLElement, zoomRef: React.RefObject<number>) {
-  Object.defineProperty(dom, "offsetWidth", {
-    get() {
-      const rect = HTMLElement.prototype.getBoundingClientRect.call(this);
-      return rect.width / (zoomRef.current ?? 1);
-    },
-    configurable: true,
-  });
-  Object.defineProperty(dom, "offsetHeight", {
-    get() {
-      const rect = HTMLElement.prototype.getBoundingClientRect.call(this);
-      return rect.height / (zoomRef.current ?? 1);
-    },
-    configurable: true,
-  });
-}
 
 interface Props {
   notePath: string;
@@ -150,25 +75,15 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
       clearMermaidCache();
       clearImageCache();
       extensions.push(
-        markdown({ extensions: GFM, codeLanguages: languages }),
-        // Markdown-specific styles (headings, emphasis, strong, strikethrough, monospace) — must come
-        // first so they take precedence for overlapping tags. The code theme below provides colors for
-        // all code tokens (keyword, string, comment, etc.). Both must be non-fallback so CM6's
-        // getHighlighters() returns both; using { fallback: true } on either causes it to be ignored
-        // when the other is present.
-        syntaxHighlighting(buildMarkdownHighlight(isDark)),
-        syntaxHighlighting(buildCodeHighlight(resolveCodeTheme(codeTheme, isDark))),
+        ...markdownLanguageExtensions({ isDark, codeTheme }),
         linkNavigation(notePath),
-        calloutDecorations(),
         // Text is laid out at the zoomed size; uiZoom recreates the editor.
-        listSpacing({ family: editorFontFamily, sizePx: editorFontSize * uiZoom }),
-        markdownDecorations(),
-        checkboxDecorations(),
-        bulletDecorations(bulletStyle),
-        orderedListDecorations(),
-        ...(arrowLigatures && arrowEnabledTypes.length > 0
-          ? [arrowDecorations(arrowEnabledTypes)]
-          : []),
+        ...markdownDecorationExtensions({
+          font: { family: editorFontFamily, sizePx: editorFontSize * uiZoom },
+          bulletStyle,
+          arrowLigatures,
+          arrowEnabledTypes,
+        }),
         headingFoldService(),
         mermaidDecorations(isDark),
         imageDecorations(notePath),

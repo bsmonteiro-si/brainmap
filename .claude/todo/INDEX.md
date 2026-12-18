@@ -14,6 +14,8 @@
 - [Plain-file raw-mode oversize banner](plain-file-raw-mode-oversize-banner.md) — surface PLAIN_FILE_TOO_LARGE in the four note-raw-mode fallback paths via a banner, not only a log line (editor, polish)
 - [Close All / Close to the Right discard untitled tabs silently](close-all-discards-untitled-without-prompt.md) — multi-tab close drops untitled and still-dirty tabs with no prompt (editor, data loss)
 - [Scroll capture runs after the editor swap](editor-scroll-capture-runs-after-tab-swap.md) — `EditorPanel` cleanup may write the old tab's scroll into the new tab (editor, unverified)
+- [LaTeX scan timing test is flaky](latex-scan-timing-test-flaky.md) — timing-ratio property test failed once under full-suite load (editor, test)
+- [E2E screenshot captures the installed app](e2e-screenshot-captures-installed-app.md) — isolated socket screenshots show the installed app's window (e2e, bug)
 - [E2E async `executeJs` results are ignored](e2e-async-executejs-results-ignored.md) — two canvas specs read values from async snippets that never arrive; seed restore in `canvas-undo-scope` never runs (e2e, bug)
 - [Buffer owner taken from `activeTabId` outside editorStore](active-tab-id-used-as-buffer-owner-outside-editor-store.md) — delete-confirm navigation, `MoveToDialog` folder move, auto-save and shortcuts still assume active tab equals buffer (editor, bug)
 - [Rename re-open saves dirty buffer to the old path](rename-reopen-saves-dirty-buffer-to-old-path.md) — a still-dirty plain file is recreated at its old path after a move; edit survives in the tab stash (editor, bug)

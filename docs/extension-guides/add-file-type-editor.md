@@ -227,13 +227,13 @@ if (activeTab?.kind === "your-kind") {
 
 ### 12. (Optional) Add a theme setting
 
-**Files**: `crates/app/src/stores/uiStore.ts`, `crates/app/src/components/Settings/SettingsModal.tsx`
+**Files**: `crates/app/src/stores/uiStore.ts`, `crates/app/src/components/Settings/settingsRegistry.ts`, `crates/app/src/components/Settings/sections/GeneralSection.tsx`
 
 If the library supports theming independently from the app:
 
 - [ ] Add `yourEditorTheme: "light" | "dark"` to `StoredPrefs`, `UIState`, and initial state
 - [ ] Add `setYourEditorTheme` action with `savePrefs()` persistence
-- [ ] Add a select in SettingsModal under the Theme section
+- [ ] Register the row in `settingsRegistry.ts` (section `general`, card `Panel themes`) and add a `<SettingRow>` with a `ButtonGroup` of Light/Dark in `GeneralSection.tsx`, next to the Excalidraw row
 - [ ] Read the setting in your editor component via `useUIStore`
 
 ### 13. Write tests

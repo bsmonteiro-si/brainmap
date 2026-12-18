@@ -195,9 +195,13 @@ export function clearMyCache(): void {
 
 ### 12. Register in MarkdownEditor.tsx
 
-- [ ] Import `myDecorations` and `clearMyCache`
-- [ ] Call `clearMyCache()` before building extensions (handles theme changes)
-- [ ] Add `myDecorations(isDark)` inside the `if (!raw)` block, after `markdownDecorations()`
+A widget like this one, which loads a library asynchronously and keeps a cache, stays out of `cmMarkdownDisplay.ts`: that module holds the display-only extensions that the live preview in Settings shares with the editor, and the preview must not clear the editor's caches.
+
+- [ ] Import `myDecorations` and `clearMyCache` in `MarkdownEditor.tsx`
+- [ ] Call `clearMyCache()` next to `clearMermaidCache()`, before building extensions (handles theme changes)
+- [ ] Add `myDecorations(isDark)` inside the `if (!raw)` block, next to `mermaidDecorations(isDark)`, after the `markdownDecorationExtensions(...)` spread
+
+A synchronous, display-only decoration with no cache goes into `markdownDecorationExtensions` in `cmMarkdownDisplay.ts` instead, so the Settings preview shows it too (`docs/06-architecture.md` § Settings modal).
 
 ### 13. (Optional) Add a slash command
 
@@ -228,7 +232,7 @@ export function clearMyCache(): void {
 - [ ] Add to `UIState` interface (property + setter)
 - [ ] Initialize from `storedPrefs` in store creation
 - [ ] Implement setter with `set()` + `savePrefs()`
-- [ ] Add UI controls in `SettingsModal.tsx`
+- [ ] Add UI controls: an entry in `Settings/settingsRegistry.ts` and a `<SettingRow>` in the section component under `Settings/sections/` (see `docs/06-architecture.md` § Settings modal)
 - [ ] Do NOT add to MarkdownEditor's `useEffect` deps if it only affects styling — read from store in the widget or use a ViewPlugin to avoid editor recreation
 
 ### 17. Write tests
@@ -261,9 +265,10 @@ export function clearMyCache(): void {
 | `cm<Name>Decorations.ts` | StateField + Widget + async render + cache + ViewPlugin |
 | `cmMarkdownDecorations.ts` | `scanFencedBlocks()` with `lang` field (shared) |
 | `cmSlashCommands.ts` | `/command` to insert template |
-| `MarkdownEditor.tsx` | Register extension |
+| `MarkdownEditor.tsx` | Register an async or cached extension |
+| `cmMarkdownDisplay.ts` | Register a display-only extension (shared with the Settings preview) |
 | `MarkdownPreview.tsx` | Render in read-only preview |
 | `App.css` | Widget + preview styles |
 | `uiStore.ts` | Configurable settings |
-| `SettingsModal.tsx` | Settings UI |
+| `Settings/settingsRegistry.ts`, `Settings/sections/*.tsx` | Settings UI |
 | `cm<Name>Decorations.test.ts` | Unit tests |

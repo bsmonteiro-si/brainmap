@@ -332,7 +332,7 @@ All settings are persisted to `brainmap:uiPrefs` localStorage. Each has a `setCa
 | **App shortcuts** | `App.tsx` | Cmd+S dispatches `"canvas:save"` custom event. Cmd+W closes canvas tab |
 | **File tree** | `FileTreePanel.tsx` | `.canvas` extension detection, "New Canvas" context menu item, LayoutDashboard icon |
 | **Graph store** | `graphStore.ts` | `CanvasFileNode` reads `nodes.get(filePath)` for title/type/tags display |
-| **Settings** | `SettingsModal.tsx` | All `canvas*` settings exposed in Settings UI |
+| **Settings** | `Settings/sections/CanvasSection.tsx` | All `canvas*` settings exposed in Settings UI, each row registered in `Settings/settingsRegistry.ts` |
 | **Create dialog** | `uiStore.ts` | `createNoteOnCreatedCallback` + `createFileKind: "canvas"` for "Create New Note" flow |
 | **Canvas panel** | `CanvasPanel.tsx` | `activeCanvasPath` + `openCanvasInPanel` in uiStore. Wraps `CanvasEditorInner` with `CanvasPanelModeContext` |
 
@@ -345,7 +345,7 @@ All settings are persisted to `brainmap:uiPrefs` localStorage. Each has a `setCa
 | Fix translation / serialization bug | `canvasTranslation.ts` |
 | Add a new shape | `canvasShapes.ts` (registry) + `App.css` (CSS class). See guide: `docs/extension-guides/add-canvas-node-type.md` |
 | Add a new node type | See `docs/extension-guides/add-canvas-node-type.md` |
-| Add a new UI setting | `uiStore.ts` (StoredPrefs type + initial state + setter), `SettingsModal.tsx`, then use in `CanvasEditor.tsx` |
+| Add a new UI setting | `uiStore.ts` (StoredPrefs type + initial state + setter), a registry entry in `Settings/settingsRegistry.ts` and a `<SettingRow>` in `Settings/sections/CanvasSection.tsx`, then use in `CanvasEditor.tsx` |
 | Add toolbar button | `CanvasEditor.tsx`, search `canvas-toolbar` |
 | Add context menu item | `CanvasEditor.tsx`, search `ctxMenu` or `elemCtxMenu` |
 | Modify node toolbar | `canvasNodes.tsx`, `CanvasNodeToolbar` component |

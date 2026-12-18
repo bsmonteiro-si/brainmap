@@ -170,11 +170,12 @@ If your panel contains clickable items that should open in the editor (right sid
 
 ### 8. Add to Settings panel sizes
 
-**File**: `crates/app/src/components/Settings/SettingsModal.tsx`
+**Files**: `crates/app/src/components/Settings/settingsRegistry.ts`, `crates/app/src/components/Settings/sections/LayoutSection.tsx`
 
-- [ ] Add your tab to the panel layout section (search for `as LeftTab[]`):
+- [ ] Register the row: `{ id: "layout.splitYours", section: "layout", card: "Panel split", label: "Yours", hint: "Panel and editor widths", keywords: ["width", "panel size"] }`.
+- [ ] Add your tab to `SPLIT_ROWS` in `LayoutSection.tsx`:
   ```typescript
-  {(["files", "graph", "search", "canvas", "yours"] as LeftTab[]).map((tab) => (
+  { tab: "yours", id: "layout.splitYours" },
   ```
 
 ### 9. Add CSS
