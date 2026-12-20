@@ -19,6 +19,8 @@ export function EditorSection() {
   const setLineWrapping = useUIStore((s) => s.setLineWrapping);
   const spellCheck = useUIStore((s) => s.spellCheck);
   const setSpellCheck = useUIStore((s) => s.setSpellCheck);
+  const editorHeaderCollapsed = useUIStore((s) => s.editorHeaderCollapsed);
+  const setEditorHeaderCollapsed = useUIStore((s) => s.setEditorHeaderCollapsed);
   const editorIndentSize = useUIStore((s) => s.editorIndentSize);
   const setEditorIndentSize = useUIStore((s) => s.setEditorIndentSize);
   const boldWeight = useUIStore((s) => s.boldWeight);
@@ -58,6 +60,9 @@ export function EditorSection() {
           </SettingRow>
           <SettingRow id="editor.spellCheck">
             <Switch checked={spellCheck} onChange={setSpellCheck} />
+          </SettingRow>
+          <SettingRow id="editor.headerCollapsed">
+            <Switch checked={editorHeaderCollapsed} onChange={setEditorHeaderCollapsed} />
           </SettingRow>
           <SettingRow id="editor.indentSize">
             <ButtonGroup

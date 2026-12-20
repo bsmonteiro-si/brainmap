@@ -131,6 +131,13 @@ The `collapsible` prop is required for `collapse()` to work. On `expand()` the p
 - **Trigger**: "Expand" button (⤢ icon) in `EditorPanel.tsx` header → `uiStore.toggleFocusMode()`
 - **Restore**: same button (⤡ icon when active), or Escape key (extend the existing Escape handler in `App.tsx`)
 - `uiStore.focusMode` is still the right state location; only `AppLayout` wiring changes
+- **Double-click on a tab** in `TabBar.tsx` also calls `toggleFocusMode()` (editor focus mode, not the graph's node focus), for every tab kind. A canvas tab keeps its own Fullscreen button besides this. A double-click on a tab's close button is ignored, and so is one within `DOUBLE_CLICK_AFTER_CLOSE_MS` (500 ms) of a close, because the tab that slides under the pointer would get the second click.
+
+### Collapsible title area
+- `EditorHeaderToggle.tsx`, a button with a double chevron ("Hide title" / "Show title"), toggles `uiStore.editorHeaderCollapsed`, persisted in `brainmap:uiPrefs` as `editorHeaderCollapsed`. Settings › Editor › Behavior has the same switch ("Hide title area").
+- Every editor hero with a controls row carries the button and collapses: notes, plain files and untitled tabs in `EditorPanel.tsx` (next to ⤢), and PDFs in `PdfViewer.tsx` (after the PDF toolbar). Collapsed (`.editor-hero--collapsed`), only the controls row stays: the title with its dirty dot and type pill, the meta row and, for notes, the `FrontmatterForm` ("Edit Metadata") are not rendered. The formatting toolbar, the conflict banner and the related-notes footer stay, and the tab keeps its dirty dot.
+- Heroes without a controls row do not collapse, since hiding them would leave no way to show the title again from the file itself: binary plain files, the PDF loading and error states, and `PlainFileErrorPlaceholder`. A new hero with a controls row should use `EditorHeaderToggle` and the same conditional rendering.
+- The choice is global, not per note or per tab.
 
 ### Store changes
 ```ts

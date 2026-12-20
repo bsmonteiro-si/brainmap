@@ -68,6 +68,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "editor.lineWrapping", section: "editor", card: "Behavior", label: "Line wrapping", hint: "Wrap long lines", keywords: ["wrap", "soft wrap"] },
   { id: "editor.spellCheck", section: "editor", card: "Behavior", label: "Spell check", hint: "Underline misspelled words", keywords: ["spelling"] },
   { id: "editor.indentSize", section: "editor", card: "Behavior", label: "Indent size", keywords: ["tab", "spaces"] },
+  { id: "editor.headerCollapsed", section: "editor", card: "Behavior", label: "Hide title area", hint: "Show only the controls above a note or file", keywords: ["header", "title", "metadata", "compact"] },
   { id: "editor.boldWeight", section: "editor", card: "Text style", label: "Bold weight", keywords: ["strong"] },
   { id: "editor.boldTint", section: "editor", card: "Text style", label: "Bold accent tint", keywords: ["strong", "color"] },
   { id: "editor.italicTint", section: "editor", card: "Text style", label: "Italic accent tint", keywords: ["emphasis", "color"] },

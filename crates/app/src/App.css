@@ -577,6 +577,8 @@ body {
   white-space: nowrap;
   max-width: 220px;
   min-width: 0;
+  /* Unprefixed alone is ignored by WKWebView in dev (tauri dev serves this file raw); a tab double-click would select the title. */
+  -webkit-user-select: none;
   user-select: none;
   position: relative;
   flex-shrink: 0;
@@ -798,6 +800,14 @@ body {
   justify-content: flex-end;
   gap: 8px;
   margin-bottom: 8px;
+}
+/* Collapsed header: only the controls row stays (EditorHeaderToggle, uiStore.editorHeaderCollapsed). */
+.editor-hero--collapsed {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.editor-hero--collapsed .editor-hero-top {
+  margin-bottom: 0;
 }
 .editor-hero-title {
   font-size: 1.4em;
@@ -3065,6 +3075,7 @@ body.dragging-active {
 
 /* ── Editor Header Bar (legacy, replaced by .editor-hero) ────── */
 .editor-focus-btn,
+.editor-header-toggle,
 .editor-line-numbers-btn {
   padding: 2px 6px;
   font-size: 14px;
@@ -3075,7 +3086,13 @@ body.dragging-active {
   cursor: pointer;
   flex-shrink: 0;
 }
+.editor-header-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+}
 .editor-focus-btn:hover,
+.editor-header-toggle:hover,
 .editor-line-numbers-btn:hover {
   background: var(--bg-tertiary);
 }

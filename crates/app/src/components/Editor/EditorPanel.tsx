@@ -19,6 +19,7 @@ import { isTexFile } from "../../utils/fileExtensions";
 import { PlainFileErrorPlaceholder } from "./PlainFileErrorPlaceholder";
 import { getNodeColor } from "../GraphView/graphStyles";
 import type { EditorView } from "@codemirror/view";
+import { EditorHeaderToggle } from "./EditorHeaderToggle";
 
 export function EditorPanel() {
   const editorViewRef = useRef<EditorView | null>(null);
@@ -30,6 +31,7 @@ export function EditorPanel() {
   const resolveConflict = useEditorStore((s) => s.resolveConflict);
   const focusMode = useUIStore((s) => s.focusMode);
   const toggleFocusMode = useUIStore((s) => s.toggleFocusMode);
+  const headerCollapsed = useUIStore((s) => s.editorHeaderCollapsed);
   const showLineNumbers = useUIStore((s) => s.showLineNumbers);
   const toggleLineNumbers = useUIStore((s) => s.toggleLineNumbers);
   const isDirty = useEditorStore((s) => s.isDirty);
@@ -184,7 +186,7 @@ export function EditorPanel() {
     return (
       <div className="editor-panel-container">
         <div className="editor-panel">
-          <div className="editor-hero">
+          <div className={`editor-hero${headerCollapsed ? " editor-hero--collapsed" : ""}`}>
             <div className="editor-hero-top">
               <div className="editor-view-toggle">
                 <button
@@ -217,6 +219,7 @@ export function EditorPanel() {
               >
                 #
               </button>
+              <EditorHeaderToggle />
               <button
                 className="editor-focus-btn"
                 onClick={toggleFocusMode}
@@ -225,13 +228,17 @@ export function EditorPanel() {
                 {focusMode ? "\u2921" : "\u2922"}
               </button>
             </div>
-            <h1 className="editor-hero-title">
-              {fileName}
-              {isDirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
-            </h1>
-            <div className="meta-row">
-              <span className="meta-source">{activePlainFile.path}</span>
-            </div>
+            {!headerCollapsed && (
+              <>
+                <h1 className="editor-hero-title">
+                  {fileName}
+                  {isDirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
+                </h1>
+                <div className="meta-row">
+                  <span className="meta-source">{activePlainFile.path}</span>
+                </div>
+              </>
+            )}
           </div>
           {conflictState === "external-change" && (
             <div className="conflict-banner">
@@ -288,7 +295,7 @@ export function EditorPanel() {
     return (
       <div className="editor-panel-container">
         <div className="editor-panel">
-          <div className="editor-hero">
+          <div className={`editor-hero${headerCollapsed ? " editor-hero--collapsed" : ""}`}>
             <div className="editor-hero-top">
               <div className="editor-view-toggle">
                 <button
@@ -314,6 +321,7 @@ export function EditorPanel() {
               >
                 #
               </button>
+              <EditorHeaderToggle />
               <button
                 className="editor-focus-btn"
                 onClick={toggleFocusMode}
@@ -322,10 +330,12 @@ export function EditorPanel() {
                 {focusMode ? "\u2921" : "\u2922"}
               </button>
             </div>
-            <h1 className="editor-hero-title">
-              {untitledTitle}
-              {isDirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
-            </h1>
+            {!headerCollapsed && (
+              <h1 className="editor-hero-title">
+                {untitledTitle}
+                {isDirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
+              </h1>
+            )}
           </div>
           {viewMode === "edit" && <EditorToolbar editorView={editorViewRef.current} />}
           <div className="editor-body">
@@ -390,7 +400,7 @@ export function EditorPanel() {
   return (
     <div className="editor-panel-container">
       <div className="editor-panel">
-        <div className="editor-hero">
+        <div className={`editor-hero${headerCollapsed ? " editor-hero--collapsed" : ""}`}>
           <div className="editor-hero-top">
             <div className="editor-view-toggle">
               <button
@@ -417,6 +427,7 @@ export function EditorPanel() {
             >
               #
             </button>
+            <EditorHeaderToggle />
             <button
               className="editor-focus-btn"
               onClick={toggleFocusMode}
@@ -425,7 +436,7 @@ export function EditorPanel() {
               {focusMode ? "\u2921" : "\u2922"}
             </button>
           </div>
-          <h1 className="editor-hero-title">
+          {!headerCollapsed && <h1 className="editor-hero-title">
             {displayTitle}
             {isDirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
             {viewMode !== "raw" && (
@@ -436,8 +447,8 @@ export function EditorPanel() {
                 {displayType}
               </span>
             )}
-          </h1>
-          {viewMode !== "raw" && (displayTags.length > 0 || displayStatus || displaySource) && (
+          </h1>}
+          {!headerCollapsed && viewMode !== "raw" && (displayTags.length > 0 || displayStatus || displaySource) && (
             <div className="meta-row">
               {displayTags.map((t) => (
                 <span key={t} className="meta-tag-chip">{t}</span>
@@ -461,7 +472,7 @@ export function EditorPanel() {
             <button onClick={() => resolveConflict("accept-theirs")}>Accept Theirs</button>
           </div>
         )}
-        {viewMode !== "raw" && <FrontmatterForm note={activeNote} />}
+        {!headerCollapsed && viewMode !== "raw" && <FrontmatterForm note={activeNote} />}
         {viewMode === "edit" && <EditorToolbar editorView={editorViewRef.current} />}
         <div className="editor-body">
           <div className={`editor-view-layer${viewMode === "edit" ? " editor-view-layer--active" : ""}`}>

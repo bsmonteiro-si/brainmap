@@ -355,6 +355,18 @@ describe("graph visual toggles", () => {
   });
 });
 
+describe("editor header collapse", () => {
+  it("toggles the title area and persists the choice", () => {
+    useUIStore.setState({ editorHeaderCollapsed: false });
+    useUIStore.getState().toggleEditorHeader();
+    expect(useUIStore.getState().editorHeaderCollapsed).toBe(true);
+    expect(JSON.parse(localStorage.getItem("brainmap:uiPrefs") ?? "{}").editorHeaderCollapsed).toBe(true);
+    useUIStore.getState().toggleEditorHeader();
+    expect(useUIStore.getState().editorHeaderCollapsed).toBe(false);
+    expect(JSON.parse(localStorage.getItem("brainmap:uiPrefs") ?? "{}").editorHeaderCollapsed).toBe(false);
+  });
+});
+
 describe("line numbers toggle", () => {
   beforeEach(() => {
     localStorage.clear();

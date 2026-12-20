@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Editor: Collapsible Title Area and Double-Click on a Tab
+
+- A button in the editor header (next to ⤢, or after the PDF toolbar) hides the title area above a note: the title with its type pill, the tags, status and source, and the Edit Metadata bar. Only the row of view controls stays, so more of the note fits. The same button shows them again. The choice is remembered and applies to every note, untitled tab, text file and PDF; Settings › Editor › Behavior has it as "Hide title area".
+- Double-clicking a tab toggles editor focus mode, the same as the ⤢ button, for every kind of tab. A double-click on the tab's close button, or right after closing a tab, is ignored.
+- How it works: `docs/10-ux-improvements.md` § Improvement 2.
+
 ## Settings: Redesigned Modal
 
 - Settings opens on an overview: four quick toggles (line numbers, line wrapping, spell check, canvas minimap) and an illustrated tile per area with its number of settings.

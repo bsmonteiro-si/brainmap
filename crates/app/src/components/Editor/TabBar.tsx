@@ -1,6 +1,6 @@
 import { useState, useRef, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useTabStore, isUntitledTab } from "../../stores/tabStore";
+import { useTabStore } from "../../stores/tabStore";
 import { closeTabAndNavigateNext, closeAllTabsWithSave, closeTabsToRightWithSave } from "../../stores/tabActions";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGraphStore } from "../../stores/graphStore";
@@ -96,6 +96,9 @@ function TabContextMenu({
   );
 }
 
+/** A double-click this soon after a close is ignored (TabBar.test.tsx waits past it). */
+const DOUBLE_CLICK_AFTER_CLOSE_MS = 500;
+
 export function TabBar() {
   const tabs = useTabStore((s) => s.tabs);
   const activeTabId = useTabStore((s) => s.activeTabId);
@@ -105,6 +108,8 @@ export function TabBar() {
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
   const [dragTabId, setDragTabId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  /** When a tab was last closed; a double-click right after belongs to that close. */
+  const lastCloseAt = useRef(0);
 
   if (tabs.length === 0) return null;
 
@@ -135,6 +140,7 @@ export function TabBar() {
 
   const handleClose = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
+    lastCloseAt.current = Date.now();
     const tabStore = useTabStore.getState();
     const tab = tabStore.getTab(id);
 
@@ -178,6 +184,15 @@ export function TabBar() {
     } else {
       closeTabAndNavigateNext(id);
     }
+  };
+
+  // Double-click on a tab toggles editor focus mode, like the ⤢ button in the
+  // editor header. Not on the close button, and not right after a close: the
+  // tab that slides under the pointer would get the second click.
+  const handleDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest(".tab-close")) return;
+    if (Date.now() - lastCloseAt.current < DOUBLE_CLICK_AFTER_CLOSE_MS) return;
+    useUIStore.getState().toggleFocusMode();
   };
 
   const handleAuxClick = (e: React.MouseEvent, id: string) => {
@@ -235,6 +250,7 @@ export function TabBar() {
           className={`tab-item${tab.id === activeTabId ? " tab-item--active" : ""}${dragTabId === tab.id ? " tab-item--dragging" : ""}${dropTargetId === tab.id ? " tab-item--drop-target" : ""}${tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "csv" ? ` tab-item--${tab.kind}` : ""}`}
           draggable
           onClick={() => handleActivate(tab.id)}
+          onDoubleClick={handleDoubleClick}
           onAuxClick={(e) => handleAuxClick(e, tab.id)}
           onContextMenu={(e) => handleContextMenu(e, tab.id)}
           onDragStart={(e) => handleDragStart(e, tab.id)}

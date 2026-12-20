@@ -240,6 +240,7 @@ interface PersistedPrefs {
   editorFontFamily?: string;
   editorFontSize?: number;
   editorLineNumbers?: boolean;
+  editorHeaderCollapsed?: boolean;
   uiZoom?: number;
   defaultTabSizes?: Partial<Record<LeftTab, TabPanelSizes>>;
   filesTheme?: ComponentTheme;
@@ -399,6 +400,8 @@ interface UIState {
   editorFontSize: number;
   uiZoom: number;
   showLineNumbers: boolean;
+  /** Hide the title, meta row and Edit Metadata bar above a note, keeping the controls row. */
+  editorHeaderCollapsed: boolean;
   tooltipFontSize: number;
   tooltipPillSize: number;
   tooltipConnectionsSize: number;
@@ -473,6 +476,8 @@ interface UIState {
   clearHomeNote: () => void;
   toggleLineNumbers: () => void;
   setEditorLineNumbersDefault: (v: boolean) => void;
+  setEditorHeaderCollapsed: (v: boolean) => void;
+  toggleEditorHeader: () => void;
   setHeaderLayout: (layout: HeaderLayout) => void;
   setHeaderFontFamily: (v: string) => void;
   setHeaderFontSize: (v: number) => void;
@@ -799,6 +804,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   editorFontSize: storedPrefs.editorFontSize ?? DEFAULT_EDITOR_SIZE,
   uiZoom: storedPrefs.uiZoom ?? DEFAULT_ZOOM,
   showLineNumbers: storedPrefs.editorLineNumbers ?? false,
+  editorHeaderCollapsed: storedPrefs.editorHeaderCollapsed ?? false,
   sourceStyle: storedPrefs.sourceStyle ?? "pill",
   exampleStyle: storedPrefs.exampleStyle ?? "pill",
   mathStyle: storedPrefs.mathStyle ?? "pill",
@@ -884,6 +890,11 @@ export const useUIStore = create<UIState>((set, get) => ({
     const s = get();
     savePrefs({ theme: s.theme, uiFontFamily: s.uiFontFamily, uiFontSize: s.uiFontSize, editorFontFamily: s.editorFontFamily, editorFontSize: s.editorFontSize, editorLineNumbers: v, uiZoom: s.uiZoom });
   },
+  setEditorHeaderCollapsed: (v: boolean) => {
+    set({ editorHeaderCollapsed: v });
+    savePrefs({ editorHeaderCollapsed: v });
+  },
+  toggleEditorHeader: () => get().setEditorHeaderCollapsed(!get().editorHeaderCollapsed),
   setHeaderLayout: (headerLayout: HeaderLayout) => {
     set({ headerLayout });
     savePrefs({ headerLayout });

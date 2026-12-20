@@ -5,6 +5,8 @@ import { TextLayer } from "pdfjs-dist";
 import { getAPI } from "../../api/bridge";
 import type { PdfHighlight, HighlightRect } from "../../api/types";
 import { useEditorStore } from "../../stores/editorStore";
+import { useUIStore } from "../../stores/uiStore";
+import { EditorHeaderToggle } from "./EditorHeaderToggle";
 import { log } from "../../utils/logger";
 import {
   selectionToHighlightRects,
@@ -61,6 +63,7 @@ export function PdfViewer({ path }: PdfViewerProps) {
   const [userZoom, setUserZoom] = useState(1.0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const headerCollapsed = useUIStore((s) => s.editorHeaderCollapsed);
   const [hasSelection, setHasSelection] = useState(false);
   const [pages, setPages] = useState<PageInfo[]>([]);
 
@@ -710,7 +713,7 @@ export function PdfViewer({ path }: PdfViewerProps) {
   return (
     <div className="editor-panel-container">
       <div className="editor-panel">
-        <div className="editor-hero">
+        <div className={`editor-hero${headerCollapsed ? " editor-hero--collapsed" : ""}`}>
           <div className="editor-hero-top">
             <div className="pdf-toolbar">
               {/* Page indicator */}
@@ -825,11 +828,16 @@ export function PdfViewer({ path }: PdfViewerProps) {
                 <span>Copy to Note</span>
               </button>
             </div>
+            <EditorHeaderToggle />
           </div>
-          <h1 className="editor-hero-title">{fileName}</h1>
-          <div className="meta-row">
-            <span className="meta-source">{path}</span>
-          </div>
+          {!headerCollapsed && (
+            <>
+              <h1 className="editor-hero-title">{fileName}</h1>
+              <div className="meta-row">
+                <span className="meta-source">{path}</span>
+              </div>
+            </>
+          )}
         </div>
         <div className="editor-body pdf-viewer-body" ref={scrollContainerRef}>
           {pages.map((p) => {
