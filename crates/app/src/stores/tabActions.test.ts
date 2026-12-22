@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useEditorStore, invalidatePendingEditorLoads } from "./editorStore";
+import { useEditorStore, invalidatePendingEditorLoads, registerEditorViewport } from "./editorStore";
 import { useTabStore } from "./tabStore";
 import { useGraphStore } from "./graphStore";
 import { useNavigationStore } from "./navigationStore";
@@ -197,21 +197,62 @@ describe("closing a dirty untitled tab never leaks its buffer into the next tab"
   });
 });
 
+/** What EditorPanel registers for the edit view of the tab in the buffer. */
+function showView(tabId: string, pos: number, cursorPos: number) {
+  registerEditorViewport(tabId, () => ({ scroll: { pos, offset: -5 }, cursorPos }));
+}
+
 describe("closing a note tab keeps the next tab's own state", () => {
   it("does not copy the closed note's view state into the next tab", async () => {
     await useEditorStore.getState().openNote(NOTE_PATH);
-    useEditorStore.getState().setScrollCursor(120, 7);
+    showView(NOTE_PATH, 120, 7);
     await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
-    useEditorStore.getState().setScrollCursor(900, 42);
+    showView(OTHER_NOTE_PATH, 900, 42);
 
     closeTabAndNavigateNext(OTHER_NOTE_PATH);
     await settleAndRunAutoSave();
 
     const editor = useEditorStore.getState();
     expect(editor.activeNote?.path).toBe(NOTE_PATH);
-    expect(editor.scrollTop).toBe(120);
+    expect(editor.scroll).toEqual({ pos: 120, offset: -5 });
     expect(editor.cursorPos).toBe(7);
     expect(useTabStore.getState().getTab(NOTE_PATH)?.title).toBe("Chapter II");
+  });
+});
+
+describe("a tab keeps its scroll position across tab switches", () => {
+  it("saves the view's position into the tab it leaves and restores it on return", async () => {
+    await useEditorStore.getState().openNote(NOTE_PATH);
+    showView(NOTE_PATH, 1840, 12);
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)?.scroll).toEqual({ pos: 1840, offset: -5 });
+    expect(useEditorStore.getState().scroll).toEqual({ pos: 0, offset: 0 });
+
+    showView(OTHER_NOTE_PATH, 300, 4);
+    await useEditorStore.getState().openNote(NOTE_PATH);
+
+    expect(useEditorStore.getState().scroll).toEqual({ pos: 1840, offset: -5 });
+    expect(useEditorStore.getState().cursorPos).toBe(12);
+    expect(useTabStore.getState().getTab(OTHER_NOTE_PATH)?.scroll.pos).toBe(300);
+  });
+
+  it("ignores a view that showed another tab than the buffer's", async () => {
+    await useEditorStore.getState().openNote(NOTE_PATH);
+    showView(OTHER_NOTE_PATH, 999, 9);
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)?.scroll.pos).toBe(0);
+  });
+
+  it("saves the position when a custom viewer tab replaced the view first", async () => {
+    await useEditorStore.getState().openNote(NOTE_PATH);
+    showView(NOTE_PATH, 520, 3);
+
+    useTabStore.getState().openTab("board.canvas", "canvas", "board.canvas", null);
+    await useEditorStore.getState().clearForCustomTab();
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)?.scroll.pos).toBe(520);
   });
 });
 

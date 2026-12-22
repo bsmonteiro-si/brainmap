@@ -53,7 +53,7 @@ describe("openTab", () => {
     expect(tab.isDirty).toBe(false);
     expect(tab.conflictState).toBe("none");
     expect(tab.viewMode).toBe("edit");
-    expect(tab.scrollTop).toBe(0);
+    expect(tab.scroll).toEqual({ pos: 0, offset: 0 });
     expect(tab.cursorPos).toBe(0);
   });
 

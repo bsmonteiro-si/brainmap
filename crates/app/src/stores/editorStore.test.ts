@@ -80,7 +80,7 @@ beforeEach(() => {
     viewMode: "edit",
     rawContent: null,
     _rawDirty: false,
-    scrollTop: 0,
+    scroll: { pos: 0, offset: 0 },
     cursorPos: 0,
     plainFileError: null,
     plainFileErrorPath: null,
@@ -705,7 +705,7 @@ describe("plain file size errors", () => {
       isDirty: false,
       conflictState: "none",
       viewMode: "edit",
-      scrollTop: 0,
+      scroll: { pos: 0, offset: 0 },
       cursorPos: 0,
     });
     try {
@@ -737,7 +737,7 @@ describe("plain file size errors", () => {
       isDirty: false,
       conflictState: "none",
       viewMode: "edit",
-      scrollTop: 0,
+      scroll: { pos: 0, offset: 0 },
       cursorPos: 0,
     });
     try {

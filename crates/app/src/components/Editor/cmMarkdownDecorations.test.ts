@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Text } from "@codemirror/state";
-import { scanFencedBlocks, classifyLines, parseMarkdownTable, renderInlineMarkdown, TableWidget } from "./cmMarkdownDecorations";
+import { scanFencedBlocks, classifyLines, parseMarkdownTable, renderInlineMarkdown, renderTableCell, TableWidget } from "./cmMarkdownDecorations";
 
 function doc(s: string): Text {
   return Text.of(s.split("\n"));
@@ -408,5 +408,57 @@ describe("TableWidget callout styling", () => {
     const a = new TableWidget(sampleData, "#17a2b8");
     const b = new TableWidget(sampleData, "#e74c3c");
     expect(a.eq(b)).toBe(false);
+  });
+});
+
+describe("renderTableCell", () => {
+  function cellOf(text: string): HTMLElement {
+    const cell = document.createElement("td");
+    cell.innerHTML = renderTableCell(text);
+    return cell;
+  }
+
+  it("renders [!math ...] with KaTeX, like the inline math widget", () => {
+    const cell = cellOf("Risk [!math RR \\approx 10] here");
+    expect(cell.querySelector("math")).not.toBeNull();
+    expect(cell.textContent).toContain("Risk ");
+    expect(cell.textContent).toContain(" here");
+    expect(cell.textContent).not.toContain("[!math");
+  });
+
+  it("renders other citation types as the tag, content and bracket the edit view marks", () => {
+    const cell = cellOf("[!source Doll 1950]");
+    expect(Array.from(cell.children, (c) => c.textContent)).toEqual(["[!source ", "Doll 1950", "]"]);
+  });
+
+  it("splits tag and content when the content also occurs in the tag", () => {
+    expect(Array.from(cellOf("[!source s]").children, (c) => c.textContent)).toEqual(["[!source ", "s", "]"]);
+    expect(Array.from(cellOf("[!attention n]").children, (c) => c.textContent)).toEqual(["[!attention ", "n", "]"]);
+  });
+
+  it("keeps a citation inside inline code literal", () => {
+    expect(renderTableCell("`[!math x]`")).toBe("<code>[!math x]</code>");
+  });
+
+  it("keeps emphasis that wraps a citation", () => {
+    expect(cellOf("**[!math x]**").querySelector("strong math")).not.toBeNull();
+    const italic = cellOf("*see [!source Doll]*").querySelector("em");
+    expect(italic?.textContent).toBe("see [!source Doll]");
+  });
+
+  it("still renders inline markdown and escapes HTML around citations", () => {
+    const html = renderTableCell("**bold** <b>x</b> [!example e.g.]");
+    expect(html).toContain("<strong>bold</strong> &lt;b&gt;x&lt;/b&gt; ");
+    expect(cellOf("**bold** <b>x</b> [!example e.g.]").textContent).toBe("bold <b>x</b> [!example e.g.]");
+  });
+
+  it("escapes HTML inside a non-math citation", () => {
+    expect(renderTableCell('[!source <img src=x onerror="alert(1)">]')).not.toContain("<img");
+  });
+
+  it("renders math in the header and body cells of a TableWidget", () => {
+    const data = parseMarkdownTable(["| [!math a^2] | B |", "|---|---|", "| 1 | [!math \\frac{1}{2}] |"]);
+    const dom = new TableWidget(data!, null).toDOM();
+    expect(dom.querySelectorAll("th math, td math")).toHaveLength(2);
   });
 });

@@ -2,10 +2,14 @@ import { create } from "zustand";
 import type { NoteDetail, PlainFileDetail } from "../api/types";
 import { getAPI } from "../api/bridge";
 import { useNavigationStore } from "./navigationStore";
-import { useTabStore, type TabState } from "./tabStore";
+import { useTabStore, type TabState, type ScrollAnchor } from "./tabStore";
 import { log } from "../utils/logger";
 import { formatMarkdownTables } from "../components/Editor/tableFormatter";
 import { isPlainFileTooLargeError, extractPlainFileErrorMessage } from "../api/errors";
+
+/** The scroll position of a file opened at its start. Not imported from
+ * tabStore, which store tests mock. */
+const TOP_SCROLL: ScrollAnchor = { pos: 0, offset: 0 };
 
 export type EditableFrontmatter = Pick<NoteDetail, 'title' | 'note_type' | 'tags' | 'status' | 'source' | 'summary' | 'extra'>;
 
@@ -33,7 +37,7 @@ interface EditorState {
   viewMode: "edit" | "preview" | "raw";
   rawContent: string | null;
   _rawDirty: boolean;
-  scrollTop: number;
+  scroll: ScrollAnchor;
   cursorPos: number;
   /** User-facing message when the current plain-file tab cannot be loaded
    * (e.g., file exceeds the size cap). Null when the file loaded normally. */
@@ -60,7 +64,6 @@ interface EditorState {
   markExternalChange: () => void;
   resolveConflict: (action: "keep-mine" | "accept-theirs") => Promise<void>;
   setViewMode: (mode: "edit" | "preview" | "raw") => void;
-  setScrollCursor: (scrollTop: number, cursorPos: number) => void;
   clearForCustomTab: () => Promise<void>;
   clear: () => void;
 }
@@ -121,8 +124,38 @@ const NO_OWNER = {
   untitledTabId: null as string | null,
 };
 
+/** Id of the tab whose buffer the editor holds; see `editorTabId`. */
+export function currentEditorTabId(): string | null {
+  return editorTabId();
+}
+
+/** Reads the scroll offset and cursor of the editor view that showed a tab. */
+type EditorViewportReader = () => { scroll: ScrollAnchor; cursorPos: number };
+
+let viewport: { ownerId: string; read: EditorViewportReader } | null = null;
+
+/**
+ * Registers the reader for the editor view that shows tab `ownerId`. The view
+ * scrolls without telling the store, so the store reads the view when it
+ * snapshots the buffer. The reader stays registered after its view unmounts,
+ * and must then return the view's last position: a custom viewer tab can
+ * replace the view before the buffer is snapshotted.
+ */
+export function registerEditorViewport(ownerId: string, read: EditorViewportReader) {
+  viewport = { ownerId, read };
+}
+
+/** Copy the editor view's scroll offset and cursor into the store, when that
+ * view showed the buffer's own tab, so a snapshot carries where the user was. */
+export function syncEditorViewport() {
+  if (!viewport || viewport.ownerId !== editorTabId()) return;
+  const { scroll, cursorPos } = viewport.read();
+  useEditorStore.setState({ scroll, cursorPos });
+}
+
 /** Snapshot current editor state into the tab that owns the buffer. */
 function snapshotToOwnTab() {
+  syncEditorViewport();
   const editor = useEditorStore.getState();
   patchEditorTab({
     editedBody: editor.editedBody,
@@ -132,7 +165,7 @@ function snapshotToOwnTab() {
     fmUndoStack: editor.fmUndoStack,
     fmRedoStack: editor.fmRedoStack,
     viewMode: editor.viewMode,
-    scrollTop: editor.scrollTop,
+    scroll: editor.scroll,
     cursorPos: editor.cursorPos,
   });
 }
@@ -161,7 +194,7 @@ const CLEAN_EDITOR_STATE = {
   viewMode: "edit" as const,
   rawContent: null,
   _rawDirty: false,
-  scrollTop: 0,
+  scroll: TOP_SCROLL,
   cursorPos: 0,
   plainFileError: null as string | null,
   plainFileErrorPath: null as string | null,
@@ -211,7 +244,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   viewMode: "edit",
   rawContent: null,
   _rawDirty: false,
-  scrollTop: 0,
+  scroll: TOP_SCROLL,
   cursorPos: 0,
   plainFileError: null,
   plainFileErrorPath: null,
@@ -266,7 +299,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           viewMode: existingTab.viewMode,
           rawContent: null,
           _rawDirty: existingTab.viewMode === "raw" && existingTab.isDirty,
-          scrollTop: existingTab.scrollTop,
+          scroll: existingTab.scroll,
           cursorPos: existingTab.cursorPos,
           plainFileError: null,
           plainFileErrorPath: null,
@@ -366,7 +399,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           viewMode: existingTab.viewMode,
           rawContent: existingTab.viewMode === "raw" ? (existingTab.editedBody ?? file.body) : null,
           _rawDirty: false,
-          scrollTop: existingTab.scrollTop,
+          scroll: existingTab.scroll,
           cursorPos: existingTab.cursorPos,
           plainFileError: null,
           plainFileErrorPath: null,
@@ -469,7 +502,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       viewMode: tab.viewMode,
       rawContent: tab.viewMode === "raw" ? (tab.editedBody ?? "") : null,
       _rawDirty: false,
-      scrollTop: tab.scrollTop,
+      scroll: tab.scroll,
       cursorPos: tab.cursorPos,
       isLoading: false,
       savingInProgress: false,
@@ -944,11 +977,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   },
 
-  setScrollCursor: (scrollTop: number, cursorPos: number) => {
-    set({ scrollTop, cursorPos });
-    patchEditorTab({ scrollTop, cursorPos });
-  },
-
   clearForCustomTab: async () => {
     const generation = beginBufferSwap();
 
@@ -979,6 +1007,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   clear: () => {
     beginBufferSwap();
+    viewport = null;
     set({
       ...NO_OWNER,
       isLoading: false,
@@ -994,7 +1023,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       viewMode: "edit",
       rawContent: null,
       _rawDirty: false,
-      scrollTop: 0,
+      scroll: TOP_SCROLL,
       cursorPos: 0,
       plainFileError: null,
       plainFileErrorPath: null,

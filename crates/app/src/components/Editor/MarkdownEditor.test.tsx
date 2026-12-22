@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, act, cleanup } from "@testing-library/react";
 import type { EditorView } from "@codemirror/view";
 import { language } from "@codemirror/language";
 
@@ -15,6 +15,8 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { latexDocField } from "./cmLatexState";
 import { latexLanguage } from "./cmLatexLanguage";
 import { useUIStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { scrollAnchorOf } from "./editorScroll";
 
 /** Mounts the editor and returns the CodeMirror view it created. */
 function mountEditor(props: { notePath: string; raw?: boolean; content?: string; readOnly?: boolean }): EditorView {
@@ -104,5 +106,80 @@ describe("MarkdownEditor, list indents", () => {
     mountEditor({ notePath: "Concepts/list.md", content: "- item" });
 
     expect(measuredIn).toContain("21px Test Font");
+  });
+});
+
+describe("MarkdownEditor, scroll position", () => {
+  const before = useUIStore.getState();
+
+  const content = Array.from({ length: 400 }, (_, i) => `Line ${i + 1}`).join("\n");
+  const workspaceBefore = useWorkspaceStore.getState().info;
+
+  afterEach(() => {
+    cleanup();
+    useUIStore.setState({ editorFontSize: before.editorFontSize });
+    useWorkspaceStore.setState({ info: workspaceBefore });
+  });
+
+  function editor(notePath: string, views: EditorView[]) {
+    return (
+      <MarkdownEditor
+        notePath={notePath}
+        content={content}
+        onChange={() => {}}
+        onViewReady={(v) => { if (v) views.push(v); }}
+        restoreScroll={{ pos: 0, offset: 0 }}
+        restoreCursorPos={0}
+      />
+    );
+  }
+
+  function scrollDown(view: EditorView) {
+    view.scrollDOM.scrollTop = view.lineBlockAt(view.state.doc.line(200).from).top;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+  }
+
+  it("does not carry the position to another file's view", () => {
+    const views: EditorView[] = [];
+    const { rerender } = render(editor("long.md", views));
+    scrollDown(views[0]);
+
+    rerender(editor("other.md", views));
+
+    expect(views).toHaveLength(2);
+    expect(scrollAnchorOf(views[1])).toEqual({ pos: 0, offset: 0 });
+  });
+
+  it("does not carry the position to the same path in another workspace", () => {
+    useWorkspaceStore.setState({ info: { name: "One", root: "/one", node_count: 0, edge_count: 0 } });
+    const views: EditorView[] = [];
+    render(editor("long.md", views));
+    scrollDown(views[0]);
+
+    act(() => useWorkspaceStore.setState({ info: { name: "Two", root: "/two", node_count: 0, edge_count: 0 } }));
+
+    expect(views).toHaveLength(2);
+    expect(scrollAnchorOf(views[1])).toEqual({ pos: 0, offset: 0 });
+  });
+
+  it("keeps the current position and cursor when a setting recreates the view", () => {
+    const views: EditorView[] = [];
+    render(editor("long.md", views));
+    const first = views[0];
+    const line = first.state.doc.line(200);
+    first.scrollDOM.scrollTop = first.lineBlockAt(line.from).top;
+    first.scrollDOM.dispatchEvent(new Event("scroll"));
+    first.dispatch({ selection: { anchor: line.from + 2 } });
+    const position = scrollAnchorOf(first);
+    expect(position.pos).toBeGreaterThan(0);
+
+    act(() => useUIStore.setState({ editorFontSize: before.editorFontSize + 1 }));
+
+    // The new view is being restored to the old view's position (jsdom has no
+    // layout to check where it lands; editorScroll.test.ts covers the restore).
+    expect(views).toHaveLength(2);
+    const second = views[1];
+    expect(scrollAnchorOf(second)).toEqual(position);
+    expect(second.state.selection.main.head).toBe(line.from + 2);
   });
 });

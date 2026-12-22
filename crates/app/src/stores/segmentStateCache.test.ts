@@ -12,7 +12,7 @@ import {
   getCachedSegmentIds,
 } from "./segmentStateCache";
 import { useWorkspaceStore } from "./workspaceStore";
-import { useEditorStore } from "./editorStore";
+import { useEditorStore, registerEditorViewport } from "./editorStore";
 import { useGraphStore } from "./graphStore";
 import { useTabStore } from "./tabStore";
 import { useUndoStore } from "./undoStore";
@@ -57,7 +57,7 @@ function setupWorkspaceState() {
     untitledTabId: null,
     fmUndoStack: [null],
     fmRedoStack: [],
-    scrollTop: 42,
+    scroll: { pos: 42, offset: -7 },
     cursorPos: 10,
     savingInProgress: false,
     isLoading: false,
@@ -65,7 +65,7 @@ function setupWorkspaceState() {
     _lastFmTime: 0,
   });
   useTabStore.setState({
-    tabs: [{ id: "A.md", path: "A.md", kind: "note", title: "A", noteType: "concept", editedBody: null, editedFrontmatter: null, isDirty: false, conflictState: "none", fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scrollTop: 0, cursorPos: 0 }],
+    tabs: [{ id: "A.md", path: "A.md", kind: "note", title: "A", noteType: "concept", editedBody: null, editedFrontmatter: null, isDirty: false, conflictState: "none", fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scroll: { pos: 0, offset: 0 }, cursorPos: 0 }],
     activeTabId: "A.md",
     _untitledCounter: 0,
   });
@@ -95,6 +95,17 @@ beforeEach(() => {
 });
 
 describe("captureSnapshot", () => {
+  it("takes the scroll position and cursor from the editor view of the buffer's tab", () => {
+    setupWorkspaceState();
+    useEditorStore.setState({ isUntitledTab: true, untitledTabId: "untitled-1" });
+    registerEditorViewport("untitled-1", () => ({ scroll: { pos: 810, offset: -12 }, cursorPos: 815 }));
+
+    const snapshot = captureSnapshot();
+
+    expect(snapshot.scroll).toEqual({ pos: 810, offset: -12 });
+    expect(snapshot.cursorPos).toBe(815);
+  });
+
   it("throws if no workspace is open", () => {
     expect(() => captureSnapshot()).toThrow("Cannot capture snapshot");
   });
@@ -242,7 +253,7 @@ describe("hasDirtyUntitledTabs", () => {
         id: "__untitled__/1", path: "__untitled__/1", kind: "untitled",
         title: "Untitled-1", noteType: null, editedBody: "content",
         editedFrontmatter: null, isDirty: true, conflictState: "none",
-        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scrollTop: 0, cursorPos: 0,
+        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scroll: { pos: 0, offset: 0 }, cursorPos: 0,
       }],
       activeTabId: "__untitled__/1",
     });
@@ -260,7 +271,7 @@ describe("hasDirtyUntitledTabs", () => {
         id: "__untitled__/1", path: "__untitled__/1", kind: "untitled",
         title: "Untitled-1", noteType: null, editedBody: "cached content",
         editedFrontmatter: null, isDirty: true, conflictState: "none",
-        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scrollTop: 0, cursorPos: 0,
+        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scroll: { pos: 0, offset: 0 }, cursorPos: 0,
       }],
     });
     cacheCurrentState("seg-cached");
@@ -277,7 +288,7 @@ describe("hasDirtyUntitledTabs", () => {
         id: "__untitled__/1", path: "__untitled__/1", kind: "untitled",
         title: "Untitled-1", noteType: null, editedBody: "",
         editedFrontmatter: null, isDirty: false, conflictState: "none",
-        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scrollTop: 0, cursorPos: 0,
+        fmUndoStack: [], fmRedoStack: [], viewMode: "edit", scroll: { pos: 0, offset: 0 }, cursorPos: 0,
       }],
     });
     expect(hasDirtyUntitledTabs()).toBe(false);

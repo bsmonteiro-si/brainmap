@@ -21,19 +21,21 @@ import { imageDecorations, clearImageCache } from "./cmImageDecorations";
 import { latexSupport } from "./cmLatex";
 import { isLatexSource, isTexFile } from "../../utils/fileExtensions";
 import { useGraphStore } from "../../stores/graphStore";
+import { TOP_SCROLL, type ScrollAnchor } from "../../stores/tabStore";
+import { restoreScrollAnchor, scrollAnchorOf } from "./editorScroll";
 
 interface Props {
   notePath: string;
   content: string;
   onChange: (content: string) => void;
   onViewReady?: (view: EditorView | null) => void;
-  restoreScrollTop?: number;
+  restoreScroll?: ScrollAnchor;
   restoreCursorPos?: number;
   readOnly?: boolean;
   raw?: boolean;
 }
 
-export function MarkdownEditor({ notePath, content, onChange, onViewReady, restoreScrollTop, restoreCursorPos, readOnly, raw }: Props) {
+export function MarkdownEditor({ notePath, content, onChange, onViewReady, restoreScroll, restoreCursorPos, readOnly, raw }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -52,6 +54,10 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
   const arrowEnabledTypes = useUIStore((s) => s.arrowEnabledTypes);
   const codeTheme = useUIStore((s) => s.codeTheme);
   const wsRoot = useWorkspaceStore((s) => s.info?.root);
+  /** Position of the view the last effect run destroyed. A settings change
+   * (theme, font, zoom, ...) recreates the view for the same file, which then
+   * keeps the user's current position instead of the one it was opened at. */
+  const carryRef = useRef<{ fileKey: string; scroll: ScrollAnchor; cursorPos: number } | null>(null);
 
   // Keep refs up-to-date
   onChangeRef.current = onChange;
@@ -152,24 +158,27 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
     });
 
     viewRef.current = view;
-    onViewReady?.(view);
 
     // Patch scale detection so CM accounts for CSS zoom on documentElement
     if (uiZoom !== 1) {
       patchCMScaleDetection(view.dom, uiZoomRef);
     }
 
-    // Restore scroll position and cursor from tab state
-    if (restoreCursorPos && restoreCursorPos > 0 && restoreCursorPos <= view.state.doc.length) {
-      view.dispatch({ selection: { anchor: restoreCursorPos } });
+    // Restore scroll position and cursor: the destroyed view's when this run
+    // recreates the same file's view, otherwise the tab state's. The workspace
+    // root is in the key because a segment switch can show the same relative path.
+    const fileKey = `${wsRoot ?? ""}::${notePath}`;
+    const carried = carryRef.current?.fileKey === fileKey ? carryRef.current : null;
+    carryRef.current = null;
+    const cursorPos = carried?.cursorPos ?? restoreCursorPos;
+    if (cursorPos && cursorPos > 0 && cursorPos <= view.state.doc.length) {
+      view.dispatch({ selection: { anchor: cursorPos } });
     }
-    if (restoreScrollTop && restoreScrollTop > 0) {
-      requestAnimationFrame(() => {
-        view.scrollDOM.scrollTop = restoreScrollTop;
-      });
-    }
+    restoreScrollAnchor(view, carried?.scroll ?? restoreScroll ?? TOP_SCROLL);
+    onViewReady?.(view);
 
     return () => {
+      carryRef.current = { fileKey, scroll: scrollAnchorOf(view), cursorPos: view.state.selection.main.head };
       view.destroy();
       viewRef.current = null;
       onViewReady?.(null);

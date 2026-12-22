@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUIStore } from "../../stores/uiStore";
 import { useTabStore } from "../../stores/tabStore";
@@ -20,6 +20,7 @@ import { PlainFileErrorPlaceholder } from "./PlainFileErrorPlaceholder";
 import { getNodeColor } from "../GraphView/graphStyles";
 import type { EditorView } from "@codemirror/view";
 import { EditorHeaderToggle } from "./EditorHeaderToggle";
+import { trackEditorViewport } from "./editorScroll";
 
 export function EditorPanel() {
   const editorViewRef = useRef<EditorView | null>(null);
@@ -42,7 +43,7 @@ export function EditorPanel() {
   const rawContent = useEditorStore((s) => s.rawContent);
   const plainFileError = useEditorStore((s) => s.plainFileError);
   const plainFileErrorPath = useEditorStore((s) => s.plainFileErrorPath);
-  const scrollTop = useEditorStore((s) => s.scrollTop);
+  const scroll = useEditorStore((s) => s.scroll);
   const cursorPos = useEditorStore((s) => s.cursorPos);
   const tabs = useTabStore((s) => s.tabs);
   const activeTabId = useTabStore((s) => s.activeTabId);
@@ -60,22 +61,9 @@ export function EditorPanel() {
   const [, setEditorReady] = useState(0);
   const handleViewReady = useCallback((view: EditorView | null) => {
     editorViewRef.current = view;
+    if (view) trackEditorViewport(view);
     setEditorReady((n) => n + 1);
   }, []);
-
-  const activePath = activeNote?.path ?? activePlainFile?.path ?? (isUntitled ? activeTabId : undefined);
-
-  // When activePath changes (tab switch), capture scroll/cursor from the old view
-  useEffect(() => {
-    return () => {
-      // Cleanup: capture scroll/cursor from the current view before it switches
-      if (editorViewRef.current) {
-        const scrollPos = editorViewRef.current.scrollDOM.scrollTop;
-        const cursor = editorViewRef.current.state.selection.main.head;
-        useEditorStore.getState().setScrollCursor(scrollPos, cursor);
-      }
-    };
-  }, [activePath]);
 
   // PDF tab — self-contained viewer component, no editorStore state needed
   const activeTab = activeTabId ? tabs.find((t) => t.id === activeTabId) : null;
@@ -255,7 +243,7 @@ export function EditorPanel() {
                 content={body}
                 onChange={onEditorChange}
                 onViewReady={handleViewReady}
-                restoreScrollTop={scrollTop}
+                restoreScroll={scroll}
                 restoreCursorPos={cursorPos}
                 raw={!isMarkdownPlainFile}
               />
@@ -343,7 +331,7 @@ export function EditorPanel() {
                 content={body}
                 onChange={onEditorChange}
                 onViewReady={handleViewReady}
-                restoreScrollTop={scrollTop}
+                restoreScroll={scroll}
                 restoreCursorPos={cursorPos}
               />
             </div>
@@ -477,7 +465,7 @@ export function EditorPanel() {
               content={editedBody ?? activeNote.body}
               onChange={onEditorChange}
               onViewReady={handleViewReady}
-              restoreScrollTop={scrollTop}
+              restoreScroll={scroll}
               restoreCursorPos={cursorPos}
             />
           </div>

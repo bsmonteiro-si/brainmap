@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Fixes: Scroll Position per Tab and Citations in Tables
+
+- Switching back to a tab shows the note where it was left, in the edit view and in the preview. Before, the edit view and the preview reopened at the top (an untitled tab's preview kept the previous untitled tab's offset). The edit view records the line at the top of the view, not a pixel offset, so tables, images and diagrams above it no longer shift where it lands. The raw view still opens at the top. How it works: `docs/06-architecture.md` § Buffer ownership.
+- Inline citations (`[!math ...]`, `[!source ...]`, `[!example ...]`, `[!attention ...]`) render inside tables in the edit view, as they do outside tables. The preview already rendered them.
+- Fixed: a citation whose content also occurs in its tag, such as `[!source s]`, hid part of its text in the edit view.
+
 ## Performance: Typing and Saving in Large Workspaces
 
 - Typing in a note no longer re-renders the hidden Markdown preview on every keystroke. On a 15 KB note in a workspace with 62,000 files, a keystroke went from 142 ms (median) to 5 ms.

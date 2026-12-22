@@ -185,6 +185,61 @@ export function renderInlineMarkdown(text: string): string {
     .replace(/\*([^*]+)\*/g, "<em>$1</em>");
 }
 
+/**
+ * Render a table cell to HTML: inline citations ([!math ...], [!source ...],
+ * ...) as the edit view draws them outside tables, the text between them with
+ * `renderInlineMarkdown`. A citation inside inline code stays literal.
+ */
+export function renderTableCell(text: string): string {
+  const codeSpans: Array<[number, number]> = [];
+  for (const code of text.matchAll(/`[^`]+`/g)) codeSpans.push([code.index, code.index + code[0].length]);
+
+  // Citations become placeholders first, so emphasis around a citation still
+  // pairs up when the whole cell goes through renderInlineMarkdown.
+  const citations: string[] = [];
+  let withPlaceholders = "";
+  let lastIndex = 0;
+  for (const m of text.matchAll(new RegExp(INLINE_CITATION_RE.source, "g"))) {
+    const from = m.index;
+    const to = from + m[0].length;
+    const [, type, content] = m;
+    if (!content.trim() || codeSpans.some(([cf, ct]) => from < ct && to > cf)) continue;
+    withPlaceholders += text.slice(lastIndex, from) + CITATION_START + citations.length + CITATION_END;
+    citations.push(type === "math" ? renderInlineMath(content) : renderCitationMarks(type, m[0], content));
+    lastIndex = to;
+  }
+  withPlaceholders += text.slice(lastIndex);
+  return renderInlineMarkdown(withPlaceholders).replace(CITATION_PLACEHOLDER_RE, (_, i: string) => citations[Number(i)]);
+}
+
+/** Private-use characters around a citation's index in `renderTableCell`.
+ * renderInlineMarkdown neither escapes nor matches them. */
+const CITATION_START = String.fromCharCode(0xe000);
+const CITATION_END = String.fromCharCode(0xe001);
+const CITATION_PLACEHOLDER_RE = new RegExp(`${CITATION_START}(\\d+)${CITATION_END}`, "g");
+
+/** The HTML of `InlineMathWidget`. */
+function renderInlineMath(latex: string): string {
+  let rendered: string;
+  try {
+    rendered = katex.renderToString(latex, { throwOnError: false });
+  } catch {
+    rendered = escapeHtml(latex);
+  }
+  return `<span class="cm-inline-math-widget"><span class="cm-inline-math-badge">math</span><span class="cm-inline-math-rendered">${rendered}</span></span>`;
+}
+
+/** The spans the tag, content and bracket marks of a non-math citation make.
+ * `source` is the whole match: tag, then content, then "]". */
+function renderCitationMarks(type: string, source: string, content: string): string {
+  const tagEnd = source.length - 1 - content.length;
+  return (
+    `<span class="cm-${type}-tag">${escapeHtml(source.slice(0, tagEnd))}</span>` +
+    `<span class="cm-${type}-content">${escapeHtml(content)}</span>` +
+    `<span class="cm-${type}-bracket">]</span>`
+  );
+}
+
 export class TableWidget extends WidgetType {
   constructor(
     readonly data: TableData,
@@ -222,7 +277,7 @@ export class TableWidget extends WidgetType {
     for (let i = 0; i < this.data.headerCells.length; i++) {
       const th = document.createElement("th");
       th.style.textAlign = this.data.alignments[i] || "left";
-      th.innerHTML = renderInlineMarkdown(this.data.headerCells[i]);
+      th.innerHTML = renderTableCell(this.data.headerCells[i]);
       headerRow.appendChild(th);
     }
     thead.appendChild(headerRow);
@@ -236,7 +291,7 @@ export class TableWidget extends WidgetType {
         for (let i = 0; i < row.length; i++) {
           const td = document.createElement("td");
           td.style.textAlign = this.data.alignments[i] || "left";
-          td.innerHTML = renderInlineMarkdown(row[i]);
+          td.innerHTML = renderTableCell(row[i]);
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -558,8 +613,9 @@ function buildDecorations(state: EditorState, cls: LineClassification, cursorLin
       const tagMark = marks.tag;
       const contentMark = marks.content;
       const bracketMark = marks.bracket;
-      // [!type  → content start
-      const tagEnd = matchFrom + m[0].indexOf(content);
+      // [!type  → content start. The match is tag + content + "]"; searching
+      // for the content could find it inside the tag ("[!source s]").
+      const tagEnd = matchTo - 1 - content.length;
       // Mark [!type  as tag (CSS hides text + shows label via ::after)
       decos.push({ from: matchFrom, to: tagEnd, deco: tagMark });
       // Style the content

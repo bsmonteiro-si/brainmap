@@ -10,11 +10,11 @@
 
 import type { WorkspaceInfo, StatsDto, NodeDto, EdgeDto, NoteDetail, PlainFileDetail, WorkspaceEvent } from "../api/types";
 import type { EditableFrontmatter } from "./editorStore";
-import type { TabState } from "./tabStore";
+import type { TabState, ScrollAnchor } from "./tabStore";
 import type { UndoableAction } from "./undoStore";
 import type { LeftTab } from "./uiStore";
 import { useWorkspaceStore } from "./workspaceStore";
-import { useEditorStore, invalidatePendingEditorLoads } from "./editorStore";
+import { useEditorStore, invalidatePendingEditorLoads, syncEditorViewport } from "./editorStore";
 import { useGraphStore } from "./graphStore";
 import { useTabStore } from "./tabStore";
 import { useUndoStore } from "./undoStore";
@@ -53,7 +53,7 @@ export interface SegmentSnapshot {
   untitledTabId: string | null;
   fmUndoStack: FmSnapshot[];
   fmRedoStack: FmSnapshot[];
-  scrollTop: number;
+  scroll: ScrollAnchor;
   cursorPos: number;
   // NOTE: savingInProgress, isLoading are NEVER captured — always restored as false.
 
@@ -99,8 +99,11 @@ function cloneSet<T>(s: Set<T>): Set<T> {
 
 // ── Capture / Restore ─────────────────────────────────────────────────
 
-/** Read all workspace-scoped stores and assemble a snapshot. */
+/** Read all workspace-scoped stores and assemble a snapshot. Copies the
+ * editor view's scroll position into `editorStore` first
+ * (`syncEditorViewport`), so the snapshot carries it. */
 export function captureSnapshot(): SegmentSnapshot {
+  syncEditorViewport();
   const ws = useWorkspaceStore.getState();
   const editor = useEditorStore.getState();
   const graph = useGraphStore.getState();
@@ -140,7 +143,7 @@ export function captureSnapshot(): SegmentSnapshot {
     untitledTabId: editor.untitledTabId,
     fmUndoStack: [...editor.fmUndoStack],
     fmRedoStack: [...editor.fmRedoStack],
-    scrollTop: editor.scrollTop,
+    scroll: editor.scroll,
     cursorPos: editor.cursorPos,
 
     // tabStore
@@ -207,7 +210,7 @@ export function restoreSnapshot(snapshot: SegmentSnapshot): void {
     untitledTabId: snapshot.untitledTabId,
     fmUndoStack: [...snapshot.fmUndoStack],
     fmRedoStack: [...snapshot.fmRedoStack],
-    scrollTop: snapshot.scrollTop,
+    scroll: snapshot.scroll,
     cursorPos: snapshot.cursorPos,
     savingInProgress: false,
     isLoading: false,

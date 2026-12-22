@@ -341,7 +341,7 @@ describe("editorStore property-based tests", () => {
             expect(s.viewMode).toBe("edit");
             expect(s.rawContent).toBeNull();
             expect(s._rawDirty).toBe(false);
-            expect(s.scrollTop).toBe(0);
+            expect(s.scroll).toEqual({ pos: 0, offset: 0 });
             expect(s.cursorPos).toBe(0);
           },
         ),

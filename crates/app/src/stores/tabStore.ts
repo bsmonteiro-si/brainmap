@@ -25,9 +25,25 @@ export interface TabState {
   fmUndoStack: FmSnapshot[];
   fmRedoStack: FmSnapshot[];
   viewMode: "edit" | "preview" | "raw";
-  scrollTop: number;
+  scroll: ScrollAnchor;
   cursorPos: number;
 }
+
+/**
+ * Where the edit view was scrolled, as a document position and not as pixels:
+ * a new editor view estimates the height of lines it has not drawn yet, so a
+ * saved pixel offset would land on another line. `pos` is the start of the
+ * line block at the top of the view, `offset` is that block's top minus the
+ * view's `scrollTop` (negative when the block starts above the view). This is
+ * what CodeMirror's `scrollSnapshot()` records; it is kept as plain numbers
+ * so tab state stays cloneable.
+ */
+export interface ScrollAnchor {
+  pos: number;
+  offset: number;
+}
+
+export const TOP_SCROLL: ScrollAnchor = { pos: 0, offset: 0 };
 
 interface TabStoreState {
   tabs: TabState[];
@@ -64,7 +80,7 @@ function createFreshTab(path: string, kind: "note" | "plain-file" | "untitled" |
     fmUndoStack: [],
     fmRedoStack: [],
     viewMode: "edit",
-    scrollTop: 0,
+    scroll: TOP_SCROLL,
     cursorPos: 0,
   };
 }

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { remarkInlineSource } from "./remarkInlineSource";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
 import type { Root } from "mdast";
 
 /** Parse markdown and run the plugin, returning the AST. */
@@ -257,5 +258,16 @@ describe("remarkInlineSource – inline attention", () => {
     expect(hasInlineAttention(tree)).toBe(true);
     const html = htmlNodes(tree);
     expect(html[0]).toContain("watch out");
+  });
+});
+
+describe("remarkInlineSource in GFM tables", () => {
+  it("renders [!math ...] in header and body cells", () => {
+    const processor = unified().use(remarkParse).use(remarkGfm);
+    const tree = processor.runSync(processor.parse("| [!math a^2] | B |\n|---|---|\n| 1 | [!math \\frac{1}{2}] |")) as Root;
+    remarkInlineSource()(tree);
+    const math = htmlNodes(tree).filter((v) => v.includes("inline-math"));
+    expect(math).toHaveLength(2);
+    expect(math.every((v) => v.includes("katex"))).toBe(true);
   });
 });
