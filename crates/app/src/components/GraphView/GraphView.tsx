@@ -167,16 +167,58 @@ function runLayout(cy: Core, layout: GraphLayout, animate = false, rootNodeId?: 
   }
 }
 
+/** Select and highlight `path` (white icon, neighbourhood bright, rest dimmed), clearing the previous selection. */
+function applySelection(cy: Core, path: string | null, prevInvertedNodeIdRef: { current: string | null }) {
+  // Restore previously inverted node to stylesheet defaults
+  if (prevInvertedNodeIdRef.current) {
+    const prev = cy.getElementById(prevInvertedNodeIdRef.current);
+    if (prev.length > 0) {
+      prev.removeStyle("background-color background-image");
+    }
+    prevInvertedNodeIdRef.current = null;
+  }
+
+  cy.elements().removeClass("highlighted hover-dim hover-bright");
+  cy.nodes().style({ "shadow-blur": null as never, "shadow-opacity": null as never });
+  cy.$("node:selected").unselect();
+
+  if (!path) return;
+  const node = cy.getElementById(path);
+  if (node.length === 0) return;
+  node.select();
+  node.connectedEdges().addClass("highlighted");
+  node.neighborhood("node").addClass("highlighted");
+
+  // Invert: white icon on type-colored circle
+  node.style({
+    "background-color": node.data("color"),
+    "background-image": node.data("iconSvgWhite"),
+  });
+  prevInvertedNodeIdRef.current = path;
+
+  // Dim non-neighbors (same visual as hover)
+  const neighborhood = node.closedNeighborhood();
+  cy.elements().addClass("hover-dim");
+  neighborhood.removeClass("hover-dim").addClass("hover-bright");
+}
+
 export function GraphView() {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
   const hasBeenFittedRef = useRef(false);
   const hasEnteredRef = useRef(false);
-  const { nodes, edges, selectedNodePath, isLoading } = useGraphStore();
+  const nodes = useGraphStore((s) => s.nodes);
+  const edges = useGraphStore((s) => s.edges);
+  const selectedNodePath = useGraphStore((s) => s.selectedNodePath);
+  const isLoading = useGraphStore((s) => s.isLoading);
   const showEdgeLabels = useUIStore((s) => s.showEdgeLabels);
   const showLegend = useUIStore((s) => s.showLegend);
   const graphLayout = useUIStore((s) => s.graphLayout);
   const activeLeftTab = useUIStore((s) => s.activeLeftTab);
+  const leftPanelCollapsed = useUIStore((s) => s.leftPanelCollapsed);
+  // GraphView is mounted only in the left panel's Graph tab, kept with
+  // display: none while another tab shows.
+  const graphVisible = activeLeftTab === "graph" && !leftPanelCollapsed;
   const hiddenEdgeTypes = useUIStore((s) => s.hiddenEdgeTypes);
   const graphFocusPath = useUIStore((s) => s.graphFocusPath);
   const graphFocusKind = useUIStore((s) => s.graphFocusKind);
@@ -192,6 +234,11 @@ export function GraphView() {
   const graphLayoutRef = useRef(graphLayout);
   const selectedNodePathRef = useRef(selectedNodePath);
   const prevInvertedNodeIdRef = useRef<string | null>(null);
+  // Inputs of the last sync into the current Cytoscape instance.
+  const lastSyncedRef = useRef<readonly unknown[] | null>(null);
+  // Set by a sync, cleared by the fit after a reveal: a sync deferred to the
+  // reveal may lay out before the panel has its final size.
+  const needsFitRef = useRef(false);
   const minimapContainerRef = useRef<HTMLDivElement>(null);
   const minimapCyRef = useRef<Core | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -253,12 +300,13 @@ export function GraphView() {
     noteType: string;
   } | null>(null);
 
-  // When graph tab becomes visible after being hidden (display:none), resize
-  // the Cytoscape canvas. Fit on first reveal only so subsequent tab switches
-  // don't discard the user's zoom/pan. A short delay lets the panel resize
-  // animation settle so Cytoscape picks up the final container dimensions.
+  // When the graph becomes visible after being hidden (display:none or a
+  // collapsed panel), resize the Cytoscape canvas. Fit only on the first
+  // reveal and after a rebuild, so plain tab switches keep the user's zoom and
+  // pan. A short delay lets the panel resize animation settle so Cytoscape
+  // picks up the final container dimensions.
   useEffect(() => {
-    if (activeLeftTab === "graph") {
+    if (graphVisible) {
       const cy = cyRef.current;
       if (cy) {
         // Immediate resize for instant feedback
@@ -267,17 +315,19 @@ export function GraphView() {
           cy.fit(undefined, 40);
           hasBeenFittedRef.current = true;
         }
-        // Delayed resize after panel animation settles
+        // Delayed resize after panel animation settles. Fit only after a
+        // rebuild, so a plain reveal keeps the user's zoom and pan.
         const timer = setTimeout(() => {
           cy.resize();
-          if (cy.nodes().length > 0) {
+          if (needsFitRef.current && cy.nodes().length > 0) {
             cy.fit(undefined, 40);
+            needsFitRef.current = false;
           }
         }, 100);
         return () => clearTimeout(timer);
       }
     }
-  }, [activeLeftTab]);
+  }, [graphVisible]);
 
   // Sync showEdgeLabels → cy classes
   useEffect(() => {
@@ -448,13 +498,23 @@ export function GraphView() {
       setCtxMenu(null);
       cy.destroy();
       cyRef.current = null;
+      // A new instance starts empty, so the next sync must not be skipped.
+      lastSyncedRef.current = null;
     };
   }, []);
 
-  // Sync graph data to Cytoscape
+  // Sync graph data to Cytoscape. Deferred while the Graph tab is hidden: a
+  // sync rebuilds every element and reruns the layout, which takes seconds on
+  // a large workspace. On reveal it runs once, and only if an input changed
+  // since the last sync.
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy) return;
+    if (!cy || !graphVisible) return;
+    const inputs = [filteredNodes, filteredEdges, hiddenEdgeTypes, focalPath] as const;
+    const last = lastSyncedRef.current;
+    if (last && inputs.every((v, i) => v === last[i])) return;
+    lastSyncedRef.current = inputs;
+    needsFitRef.current = true;
 
     const cyNodes = filteredNodes.map((n) => ({
       data: {
@@ -515,6 +575,11 @@ export function GraphView() {
       }
     });
 
+    // The rebuild dropped the selection styling; with the sync deferred to
+    // reveal, the selection usually changed while the tab was hidden.
+    prevInvertedNodeIdRef.current = null;
+    applySelection(cy, selectedNodePathRef.current, prevInvertedNodeIdRef);
+
     // Mark the focal node visually distinct when focus mode is active
     if (focalPath) {
       cy.getElementById(focalPath).addClass("graph-focus-node");
@@ -557,7 +622,7 @@ export function GraphView() {
         }, totalDuration);
       }
     }
-  }, [filteredNodes, filteredEdges, hiddenEdgeTypes, focalPath]);
+  }, [filteredNodes, filteredEdges, hiddenEdgeTypes, focalPath, graphVisible]);
 
   // Highlight selected node — invert icon (white icon on colored circle)
   useEffect(() => {
@@ -566,39 +631,7 @@ export function GraphView() {
     const cy = cyRef.current;
     if (!cy) return;
 
-    // Restore previously inverted node to stylesheet defaults
-    if (prevInvertedNodeIdRef.current) {
-      const prev = cy.getElementById(prevInvertedNodeIdRef.current);
-      if (prev.length > 0) {
-        prev.removeStyle("background-color background-image");
-      }
-      prevInvertedNodeIdRef.current = null;
-    }
-
-    cy.elements().removeClass("highlighted hover-dim hover-bright");
-    cy.nodes().style({ "shadow-blur": null as never, "shadow-opacity": null as never });
-    cy.$("node:selected").unselect();
-
-    if (selectedNodePath) {
-      const node = cy.getElementById(selectedNodePath);
-      if (node.length > 0) {
-        node.select();
-        node.connectedEdges().addClass("highlighted");
-        node.neighborhood("node").addClass("highlighted");
-
-        // Invert: white icon on type-colored circle
-        node.style({
-          "background-color": node.data("color"),
-          "background-image": node.data("iconSvgWhite"),
-        });
-        prevInvertedNodeIdRef.current = selectedNodePath;
-
-        // Dim non-neighbors (same visual as hover)
-        const neighborhood = node.closedNeighborhood();
-        cy.elements().addClass("hover-dim");
-        neighborhood.removeClass("hover-dim").addClass("hover-bright");
-      }
-    }
+    applySelection(cy, selectedNodePath, prevInvertedNodeIdRef);
 
     applyEdgeLabelVisibility(cy, showEdgeLabelsRef.current, selectedNodePath);
   }, [selectedNodePath]);
@@ -654,7 +687,7 @@ export function GraphView() {
   useEffect(() => {
     const cy = cyRef.current;
     const miniCy = minimapCyRef.current;
-    if (!cy || !miniCy || !showMinimap) return;
+    if (!cy || !miniCy || !showMinimap || !graphVisible) return;
 
     // Mirror elements
     miniCy.elements().remove();
@@ -721,13 +754,13 @@ export function GraphView() {
       cy.off("viewport", onViewport);
       cy.off("layoutstop", onLayout);
     };
-  }, [showMinimap, filteredNodes, filteredEdges, hiddenEdgeTypes, focalPath]);
+  }, [showMinimap, filteredNodes, filteredEdges, hiddenEdgeTypes, focalPath, graphVisible]);
 
   // ── Cluster Hulls ────────────────────────────────────────────────
   useEffect(() => {
     const cy = cyRef.current;
     const canvas = hullCanvasRef.current;
-    if (!cy || !canvas || !showClusterHulls) {
+    if (!cy || !canvas || !showClusterHulls || !graphVisible) {
       cachedHullsRef.current = [];
       if (canvas) {
         const ctx = canvas.getContext("2d");
@@ -757,13 +790,13 @@ export function GraphView() {
       const ctx = canvas.getContext("2d");
       if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [showClusterHulls, filteredNodes]);
+  }, [showClusterHulls, filteredNodes, graphVisible]);
 
   // ── Edge Particles ───────────────────────────────────────────────
   useEffect(() => {
     const cy = cyRef.current;
     const canvas = particleCanvasRef.current;
-    if (!cy || !canvas || !showEdgeParticles) {
+    if (!cy || !canvas || !showEdgeParticles || !graphVisible) {
       if (particleCleanupRef.current) {
         particleCleanupRef.current();
         particleCleanupRef.current = null;
@@ -779,7 +812,7 @@ export function GraphView() {
         particleCleanupRef.current = null;
       }
     };
-  }, [showEdgeParticles, filteredNodes]);
+  }, [showEdgeParticles, filteredNodes, graphVisible]);
 
   // Dismiss graph context menu on click-outside or Escape
   const ctxMenuRef = useRef<HTMLDivElement>(null);

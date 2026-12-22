@@ -62,8 +62,18 @@ const itemStyle: React.CSSProperties = {
   fontFamily: "var(--ui-font-family)",
 };
 
+type MoveTarget = NonNullable<ReturnType<typeof useUIStore.getState>["moveDialogTarget"]>;
+
 export function MoveToDialog() {
   const target = useUIStore((s) => s.moveDialogTarget);
+  // The content subscribes to the whole file list and derives every folder
+  // from it, so it must not be mounted while the dialog is closed. Keyed by
+  // path so that a new target starts with an empty search.
+  if (!target) return null;
+  return <MoveToDialogContent key={target.path} target={target} />;
+}
+
+function MoveToDialogContent({ target }: { target: MoveTarget }) {
   const close = useUIStore((s) => s.closeMoveDialog);
   const nodes = useGraphStore((s) => s.nodes);
 
@@ -74,12 +84,8 @@ export function MoveToDialog() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (target) {
-      setFolder("");
-      setError("");
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [target]);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
 
   const folderPaths = useMemo(() => {
     const dirs = new Set<string>();
@@ -116,8 +122,6 @@ export function MoveToDialog() {
     const q = folder.toLowerCase();
     return folderPaths.filter((p) => p.toLowerCase().includes(q));
   }, [folderPaths, folder]);
-
-  if (!target) return null;
 
   const currentName = target.path.split("/").pop() ?? target.path;
   const currentDir = target.path.includes("/")

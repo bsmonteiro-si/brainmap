@@ -3,7 +3,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUIStore } from "../../stores/uiStore";
 import { useTabStore } from "../../stores/tabStore";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { MarkdownPreview } from "./MarkdownPreview";
+import { PreviewLayer } from "./PreviewLayer";
 import { FrontmatterForm } from "./FrontmatterForm";
 import { RelatedNotesFooter } from "./RelatedNotesFooter";
 import { EditorToolbar } from "./EditorToolbar";
@@ -262,9 +262,7 @@ export function EditorPanel() {
             </div>
             {isMarkdownPlainFile && (
               <>
-                <div className={`editor-view-layer${viewMode === "preview" ? " editor-view-layer--active" : ""}`}>
-                  <MarkdownPreview content={body} notePath={activePlainFile.path} />
-                </div>
+                <PreviewLayer active={viewMode === "preview"} notePath={activePlainFile.path} content={body} />
                 <div className={`editor-view-layer${viewMode === "raw" ? " editor-view-layer--active" : ""}`}>
                   {rawContent !== null ? (
                     <MarkdownEditor
@@ -349,9 +347,7 @@ export function EditorPanel() {
                 restoreCursorPos={cursorPos}
               />
             </div>
-            <div className={`editor-view-layer${viewMode === "preview" ? " editor-view-layer--active" : ""}`}>
-              <MarkdownPreview content={body} notePath={activeTabId} />
-            </div>
+            <PreviewLayer active={viewMode === "preview"} notePath={activeTabId} content={body} />
             <div className={`editor-view-layer${viewMode === "raw" ? " editor-view-layer--active" : ""}`}>
               {rawContent !== null ? (
                 <MarkdownEditor
@@ -485,9 +481,7 @@ export function EditorPanel() {
               restoreCursorPos={cursorPos}
             />
           </div>
-          <div className={`editor-view-layer${viewMode === "preview" ? " editor-view-layer--active" : ""}`}>
-            <MarkdownPreview content={editedBody ?? activeNote.body} notePath={activeNote.path} />
-          </div>
+          <PreviewLayer active={viewMode === "preview"} notePath={activeNote.path} content={editedBody ?? activeNote.body} />
           <div className={`editor-view-layer${viewMode === "raw" ? " editor-view-layer--active" : ""}`}>
             {rawContent !== null ? (
               <MarkdownEditor

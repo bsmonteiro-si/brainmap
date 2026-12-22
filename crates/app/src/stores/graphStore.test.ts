@@ -248,3 +248,66 @@ describe("graphStore", () => {
     });
   });
 });
+
+describe("graphStore.applyEvent identity", () => {
+  // As get_graph_topology returns it (empty tags, summary, modified omitted).
+  const loaded = { path: "a.md", title: "A", note_type: "concept" } as NodeDto;
+  // As update_node and the watcher send it.
+  const fromEvent: NodeDto = { path: "a.md", title: "A", note_type: "concept", tags: [], modified: null, summary: null };
+  const edge: EdgeDto = { source: "a.md", target: "b.md", rel: "related-to", kind: "explicit" };
+
+  beforeEach(() => {
+    useGraphStore.getState().reset();
+    useGraphStore.setState({
+      nodes: new Map([["a.md", loaded], ["b.md", makeNode("b.md")]]),
+      edges: [edge],
+      workspaceFiles: ["a.md", "b.md", "big.log"],
+    });
+  });
+
+  function watch() {
+    const changed = { nodes: 0, edges: 0, workspaceFiles: 0 };
+    const unsub = useGraphStore.subscribe((s, p) => {
+      if (s.nodes !== p.nodes) changed.nodes++;
+      if (s.edges !== p.edges) changed.edges++;
+      if (s.workspaceFiles !== p.workspaceFiles) changed.workspaceFiles++;
+    });
+    return { changed, unsub };
+  }
+
+  it("changes no graph field for a save that changed no node field, but bumps nodeRevision", () => {
+    const before = useGraphStore.getState();
+    const { changed, unsub } = watch();
+    useGraphStore.getState().applyEvent({ type: "topology-changed", added_nodes: [fromEvent], removed_nodes: [], added_edges: [], removed_edges: [] });
+    useGraphStore.getState().applyEvent({ type: "node-updated", path: "a.md", node: fromEvent });
+    unsub();
+    const after = useGraphStore.getState();
+    expect(changed).toEqual({ nodes: 0, edges: 0, workspaceFiles: 0 });
+    expect(after.nodes).toBe(before.nodes);
+    expect(after.edges).toBe(before.edges);
+    expect(after.workspaceFiles).toBe(before.workspaceFiles);
+    expect(after.nodeRevision).toBe(before.nodeRevision + 2);
+  });
+
+  it("replaces only nodes on a title change", () => {
+    const before = useGraphStore.getState();
+    useGraphStore.getState().applyEvent({ type: "node-updated", path: "a.md", node: { ...fromEvent, title: "New" } });
+    const after = useGraphStore.getState();
+    expect(after.nodes).not.toBe(before.nodes);
+    expect(after.nodes.get("a.md")?.title).toBe("New");
+    expect(after.edges).toBe(before.edges);
+    expect(after.workspaceFiles).toBe(before.workspaceFiles);
+  });
+
+  it("keeps edges when a reload reports the same edges as removed and added", () => {
+    const before = useGraphStore.getState();
+    useGraphStore.getState().applyEvent({ type: "topology-changed", added_nodes: [], removed_nodes: [], added_edges: [{ ...edge }], removed_edges: [edge] });
+    expect(useGraphStore.getState().edges).toBe(before.edges);
+    expect(useGraphStore.getState().nodeRevision).toBe(before.nodeRevision);
+  });
+
+  it("does not bump nodeRevision for files-changed", () => {
+    useGraphStore.getState().applyEvent({ type: "files-changed", added_files: ["big.log"], removed_files: [] });
+    expect(useGraphStore.getState().nodeRevision).toBe(0);
+  });
+});

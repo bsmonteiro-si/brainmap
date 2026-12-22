@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useRef, useState } from "react";
+import React, { memo, useMemo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -257,7 +257,12 @@ export function extractCalloutFromChildren(
   return { type, title, restChildren };
 }
 
-export function MarkdownPreview({ content, notePath }: Props) {
+/**
+ * Memoized: the preview re-parses the whole document on every render, so it
+ * must render only when its content or path changes. EditorPanel keeps it
+ * mounted in a hidden layer and freezes its content there (`PreviewLayer`).
+ */
+export const MarkdownPreview = memo(function MarkdownPreview({ content, notePath }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -423,4 +428,4 @@ export function MarkdownPreview({ content, notePath }: Props) {
       </ReactMarkdown>
     </div>
   );
-}
+});

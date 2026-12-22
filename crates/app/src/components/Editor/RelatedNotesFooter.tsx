@@ -10,6 +10,7 @@ export function RelatedNotesFooter() {
   const activeNote = useEditorStore((s) => s.activeNote);
   const edges = useGraphStore((s) => s.edges);
   const nodes = useGraphStore((s) => s.nodes);
+  const nodeRevision = useGraphStore((s) => s.nodeRevision);
   const expanded = useUIStore((s) => s.relatedNotesExpanded);
   const toggleRelatedNotes = useUIStore((s) => s.toggleRelatedNotes);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
@@ -64,10 +65,11 @@ export function RelatedNotesFooter() {
     }, 300);
   }, [contentHeight]);
 
-  // Invalidate tooltip cache when graph data changes (e.g. after frontmatter edit)
+  // Invalidate tooltip cache when graph data changes (e.g. after frontmatter
+  // edit). nodeRevision covers edits to fields NodeDto does not carry (status).
   useEffect(() => {
     tooltipCacheRef.current.clear();
-  }, [nodes]);
+  }, [nodes, nodeRevision]);
 
   // Reset per-group expansion when the active note changes
   useEffect(() => {

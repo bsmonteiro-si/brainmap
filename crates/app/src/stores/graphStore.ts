@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { EdgeDto, NodeDto, WorkspaceEvent } from "../api/types";
 import { getAPI } from "../api/bridge";
-import { applyFilesChanged, applyTopologyDiff } from "./graphDiff";
+import { applyTopologyDiff } from "./graphDiff";
 import { log } from "../utils/logger";
 
 interface GraphState {
@@ -11,6 +11,10 @@ interface GraphState {
   /// Workspace-relative paths of symlinked directories. Refreshed only on full
   /// topology reload — runtime-created symlinks won't appear here until reload.
   workspaceSymlinks: Set<string>;
+  /// Incremented by every event that names a node, even when `nodes` keeps
+  /// its identity because the node did not change. Caches of node data that
+  /// `NodeDto` does not carry (status in tooltip summaries) clear on it.
+  nodeRevision: number;
   selectedNodePath: string | null;
   expandedNodes: Set<string>;
   isLoading: boolean;
@@ -22,11 +26,25 @@ interface GraphState {
   reset: () => void;
 }
 
+function eventNamesNode(event: WorkspaceEvent): boolean {
+  switch (event.type) {
+    case "node-created":
+    case "node-updated":
+    case "node-deleted":
+      return true;
+    case "topology-changed":
+      return event.added_nodes.length > 0 || event.removed_nodes.length > 0;
+    default:
+      return false;
+  }
+}
+
 export const useGraphStore = create<GraphState>((set, get) => ({
   nodes: new Map(),
   edges: [],
   workspaceFiles: [],
   workspaceSymlinks: new Set(),
+  nodeRevision: 0,
   selectedNodePath: null,
   expandedNodes: new Set(),
   isLoading: false,
@@ -97,26 +115,23 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     edges: [],
     workspaceFiles: [],
     workspaceSymlinks: new Set(),
+    nodeRevision: 0,
     selectedNodePath: null,
     expandedNodes: new Set(),
     isLoading: false,
   }),
 
   applyEvent: (event: WorkspaceEvent) => {
-    const { nodes, edges, workspaceFiles } = get();
-    if (event.type === "files-changed") {
-      // Touch only `workspaceFiles`, and only when its content changes: `nodes`
-      // and `edges` keep their identity so the graph and the file tree do not
-      // recompute for every file written on disk.
-      const next = applyFilesChanged(workspaceFiles, event.added_files, event.removed_files);
-      if (next !== workspaceFiles) set({ workspaceFiles: next });
-      return;
-    }
-    // Use fresh copies so applyTopologyDiff doesn't mutate live store state
-    const result = applyTopologyDiff(
-      { nodes: new Map(nodes), edges: [...edges], workspaceFiles: [...workspaceFiles] },
-      event,
-    );
-    set({ nodes: result.nodes, edges: result.edges, workspaceFiles: result.workspaceFiles });
+    // Set only the fields whose identity changed: applyTopologyDiff keeps the
+    // input reference when content is equal, and every new identity makes the
+    // file tree, the graph view and the dialogs recompute over the whole list.
+    const { nodes, edges, workspaceFiles, nodeRevision } = get();
+    const result = applyTopologyDiff({ nodes, edges, workspaceFiles }, event);
+    const patch: Partial<GraphState> = {};
+    if (result.nodes !== nodes) patch.nodes = result.nodes;
+    if (result.edges !== edges) patch.edges = result.edges;
+    if (result.workspaceFiles !== workspaceFiles) patch.workspaceFiles = result.workspaceFiles;
+    if (eventNamesNode(event)) patch.nodeRevision = nodeRevision + 1;
+    if (Object.keys(patch).length > 0) set(patch);
   },
 }));

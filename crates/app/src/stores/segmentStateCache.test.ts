@@ -310,6 +310,26 @@ describe("applyEventToSnapshot", () => {
     });
   });
 
+  it("leaves a cached snapshot's graph unchanged for a save that changed no node field", () => {
+    setupWorkspaceState();
+    cacheCurrentState("seg-bg");
+
+    applyEventToSnapshot("seg-bg", {
+      type: "topology-changed",
+      added_nodes: [{ path: "A.md", title: "A", note_type: "concept", tags: [], modified: null, summary: null }],
+      removed_nodes: [],
+      added_edges: [],
+      removed_edges: [],
+    });
+
+    restoreCachedState("seg-bg");
+    const graph = useGraphStore.getState();
+    expect([...graph.nodes.keys()]).toEqual(["A.md"]);
+    expect(graph.nodes.get("A.md")?.tags).toBeNull();
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.workspaceFiles).toEqual(["A.md", "B.md"]);
+  });
+
   it("handles topology-changed event on cached snapshot", () => {
     setupWorkspaceState();
     cacheCurrentState("seg-bg");

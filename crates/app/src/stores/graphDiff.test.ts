@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { NodeDto, EdgeDto, WorkspaceEvent } from "../api/types";
-import { applyFilesChanged, applyTopologyDiff } from "./graphDiff";
+import { applyFilesChanged, applyTopologyDiff, nodeDtoEqual } from "./graphDiff";
 
 function makeNodes(...items: [string, string, string][]): Map<string, NodeDto> {
   const m = new Map<string, NodeDto>();
@@ -298,5 +298,140 @@ describe("applyTopologyDiff", () => {
       const result = applyTopologyDiff(state, { type: "unknown" } as unknown as WorkspaceEvent);
       expect(result.nodes.size).toBe(1);
     });
+  });
+});
+
+// A note as get_graph_topology returns it: empty tags, summary and modified are
+// left out of the JSON.
+function loadedNode(path: string, title: string): NodeDto {
+  return { path, title, note_type: "concept" } as NodeDto;
+}
+
+// The same note as update_node and the watcher send it.
+function eventNode(path: string, title: string): NodeDto {
+  return { path, title, note_type: "concept", tags: [], modified: null, summary: null };
+}
+
+function topology(partial: Partial<Extract<WorkspaceEvent, { type: "topology-changed" }>>): WorkspaceEvent {
+  return { type: "topology-changed", added_nodes: [], removed_nodes: [], added_edges: [], removed_edges: [], ...partial };
+}
+
+describe("nodeDtoEqual", () => {
+  it("treats a loaded node and the same node from an event as equal", () => {
+    expect(nodeDtoEqual(loadedNode("a.md", "A"), eventNode("a.md", "A"))).toBe(true);
+  });
+
+  it("treats a different tag order as a change", () => {
+    const a = { ...eventNode("a.md", "A"), tags: ["x", "y"] };
+    const b = { ...eventNode("a.md", "A"), tags: ["y", "x"] };
+    expect(nodeDtoEqual(a, b)).toBe(false);
+    expect(nodeDtoEqual(a, { ...a, tags: ["x", "y"] })).toBe(true);
+  });
+
+  it("detects a change in every field, including fields added later", () => {
+    const base: Required<NodeDto> = {
+      path: "a.md", title: "A", note_type: "concept", tags: ["x"], modified: "2026-12-21", summary: "s",
+    };
+    const changed: { [K in keyof Required<NodeDto>]: Required<NodeDto>[K] } = {
+      path: "b.md", title: "B", note_type: "question", tags: ["y"], modified: "2026-12-22", summary: "t",
+    };
+    for (const key of Object.keys(base) as (keyof NodeDto)[]) {
+      expect(nodeDtoEqual(base, { ...base, [key]: changed[key] })).toBe(false);
+    }
+    const withNewField = { ...base, status: "draft" } as unknown as NodeDto;
+    expect(nodeDtoEqual(base, withNewField)).toBe(false);
+  });
+});
+
+describe("applyTopologyDiff identity", () => {
+  const edgeAB = makeEdge("a.md", "b.md", "related-to");
+
+  function graph() {
+    return makeState(
+      new Map([["a.md", loadedNode("a.md", "A")], ["b.md", loadedNode("b.md", "B")]]),
+      [edgeAB],
+      ["a.md", "b.md", "data.csv"],
+    );
+  }
+
+  it("keeps all three references for a save that changed no node field", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, topology({ added_nodes: [eventNode("a.md", "A")] }));
+    expect(result.nodes).toBe(state.nodes);
+    expect(result.edges).toBe(state.edges);
+    expect(result.workspaceFiles).toBe(state.workspaceFiles);
+  });
+
+  it("replaces only nodes on a title change and leaves the input untouched", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, topology({ added_nodes: [eventNode("a.md", "Renamed")] }));
+    expect(result.nodes).not.toBe(state.nodes);
+    expect(result.nodes.get("a.md")?.title).toBe("Renamed");
+    expect(state.nodes.get("a.md")?.title).toBe("A");
+    expect(result.edges).toBe(state.edges);
+    expect(result.workspaceFiles).toBe(state.workspaceFiles);
+  });
+
+  it("keeps edges when a reload reports the same edges as removed and added", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, topology({ removed_edges: [edgeAB], added_edges: [{ ...edgeAB }] }));
+    expect(result.edges).toBe(state.edges);
+  });
+
+  it("takes the new kind of an edge removed and re-added with another kind", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, topology({ removed_edges: [edgeAB], added_edges: [{ ...edgeAB, kind: "Implicit" }] }));
+    expect(result.edges).not.toBe(state.edges);
+    expect(result.edges).toEqual([{ ...edgeAB, kind: "Implicit" }]);
+    expect(state.edges).toEqual([edgeAB]);
+  });
+
+  it("keeps nodes and files when a node is removed and re-added unchanged", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, topology({ removed_nodes: ["a.md"], added_nodes: [eventNode("a.md", "A")] }));
+    expect(result.nodes).toBe(state.nodes);
+    expect(result.workspaceFiles).toBe(state.workspaceFiles);
+  });
+
+  it("lists a new note but not a new folder node", () => {
+    const state = graph();
+    const withNote = applyTopologyDiff(state, topology({ added_nodes: [eventNode("c.md", "C")] }));
+    expect(withNote.workspaceFiles).toEqual(["a.md", "b.md", "data.csv", "c.md"]);
+    const folder: NodeDto = { path: "dir", title: "dir", note_type: "folder", tags: null, modified: null, summary: null };
+    const withFolder = applyTopologyDiff(state, topology({ added_nodes: [folder] }));
+    expect(withFolder.nodes.has("dir")).toBe(true);
+    expect(withFolder.workspaceFiles).toBe(state.workspaceFiles);
+  });
+
+  it("keeps references for node-updated with an equal node", () => {
+    const state = graph();
+    const result = applyTopologyDiff(state, { type: "node-updated", path: "a.md", node: eventNode("a.md", "A") });
+    expect(result.nodes).toBe(state.nodes);
+  });
+
+  it("keeps references when node-deleted, edge-deleted and edge-created change nothing", () => {
+    const state = graph();
+    expect(applyTopologyDiff(state, { type: "node-deleted", path: "zzz.md" })).toEqual(state);
+    const deleted = applyTopologyDiff(state, { type: "node-deleted", path: "zzz.md" });
+    expect(deleted.nodes).toBe(state.nodes);
+    expect(deleted.edges).toBe(state.edges);
+    expect(deleted.workspaceFiles).toBe(state.workspaceFiles);
+    expect(applyTopologyDiff(state, { type: "edge-deleted", edge: makeEdge("x.md", "y.md", "causes") }).edges).toBe(state.edges);
+    expect(applyTopologyDiff(state, { type: "edge-created", edge: { ...edgeAB } }).edges).toBe(state.edges);
+  });
+
+  it("does not duplicate an edge created twice", () => {
+    const state = graph();
+    const edge = makeEdge("b.md", "a.md", "causes");
+    const once = applyTopologyDiff(state, { type: "edge-created", edge });
+    const twice = applyTopologyDiff(once, { type: "edge-created", edge });
+    expect(twice.edges).toBe(once.edges);
+    expect(twice.edges).toHaveLength(2);
+    expect(state.edges).toHaveLength(1);
+  });
+
+  it("keeps a file listed in place when an event both removes and adds it", () => {
+    const files = ["a.md", "b.csv", "c.log"];
+    expect(applyFilesChanged(files, ["b.csv"], ["b.csv"])).toBe(files);
   });
 });

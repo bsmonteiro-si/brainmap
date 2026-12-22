@@ -2,6 +2,14 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Performance: Typing and Saving in Large Workspaces
+
+- Typing in a note no longer re-renders the hidden Markdown preview on every keystroke. On a 15 KB note in a workspace with 62,000 files, a keystroke went from 142 ms (median) to 5 ms.
+- Auto-save no longer freezes the window. A save that changes only the body leaves the graph store untouched, where before it replaced the node map, the edge list and the file list and blocked the main thread for about 2.7 s on the same workspace. A title change now costs under 100 ms while the Files tab shows.
+- The graph view no longer rebuilds and re-lays out while its tab is hidden; it catches up once when shown. A rebuild while the graph is visible still takes about 2 s on that workspace.
+- The Move dialog no longer derives its folder list while closed.
+- How it works: `docs/06-architecture.md` § File Watcher, "Applying events in the frontend" and "Hidden views".
+
 ## Editor: Collapsible Title Area and Double-Click on a Tab
 
 - A button in the editor header (next to ⤢, or after the PDF toolbar) hides the title area above a note: the title with its type pill, the tags, status and source, and the Edit Metadata bar. Only the row of view controls stays, so more of the note fits. The same button shows them again. The choice is remembered and applies to every note, untitled tab, text file and PDF; Settings › Editor › Behavior has it as "Hide title area".
