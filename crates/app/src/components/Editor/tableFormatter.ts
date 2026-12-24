@@ -40,6 +40,14 @@ export function parseAlignment(cell: string): Alignment {
 
 export const DELIM_CELL_RE = /^:?-+:?$/;
 
+/** Whether `cells` is a delimiter row for `columns` columns. Extra cells may
+ * be empty or unfinished: a save that lands while the row is being typed closes
+ * it, and what is typed next leaves one behind. Formatting drops them, so an
+ * extra cell with any other text means this is not a delimiter row. */
+function isDelimiterRow(cells: string[], columns: number): boolean {
+  return cells.every((cell, i) => (i < columns ? DELIM_CELL_RE : /^:?-*:?$/).test(cell));
+}
+
 /**
  * Format a single markdown table (array of lines) with aligned columns.
  * Returns the formatted lines, or the original lines if parsing fails.
@@ -51,7 +59,7 @@ export function formatTable(lines: string[]): string[] {
   if (headerCells.length === 0) return lines;
 
   const delimCells = parseCells(lines[1]);
-  if (!delimCells.every((cell) => DELIM_CELL_RE.test(cell.trim()))) return lines;
+  if (!isDelimiterRow(delimCells, headerCells.length)) return lines;
 
   const alignments: Alignment[] = delimCells.map(parseAlignment);
   while (alignments.length < headerCells.length) alignments.push("left");
@@ -173,7 +181,7 @@ export function formatMarkdownTables(text: string): string {
       // Only format if it's a valid table (at least header + delimiter)
       if (tableLines.length >= 2) {
         const delimCells = parseCells(tableLines[1]);
-        if (delimCells.every((cell) => DELIM_CELL_RE.test(cell.trim()))) {
+        if (isDelimiterRow(delimCells, parseCells(tableLines[0]).length)) {
           const formatted = formatTable(tableLines);
           result.push(...formatted);
           continue;

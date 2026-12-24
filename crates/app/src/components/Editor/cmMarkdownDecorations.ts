@@ -17,6 +17,7 @@ import { RangeSetBuilder, StateField, type Text, type Extension } from "@codemir
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { formatTable, isTableFormatted, parseCells, parseAlignment, DELIM_CELL_RE, type Alignment } from "./tableFormatter";
+import { contentSync } from "./contentSync";
 import { scanCallouts } from "./cmCalloutDecorations";
 import { CALLOUT_TYPES, CALLOUT_FALLBACK } from "./calloutTypes";
 import katex from "katex";
@@ -433,7 +434,7 @@ const tableDelimDeco = Decoration.line({ class: "cm-table-line cm-table-delimite
 const tableRowDeco = Decoration.line({ class: "cm-table-line cm-table-row" });
 const tableRowEvenDeco = Decoration.line({ class: "cm-table-line cm-table-row cm-table-row-even" });
 
-function buildDecorations(state: EditorState, cls: LineClassification, cursorLine: number): DecorationSet {
+function buildDecorations(state: EditorState, cls: LineClassification, cursorLine: number, cursorPos: number): DecorationSet {
   const doc = state.doc;
   const builder = new RangeSetBuilder<Decoration>();
   const callouts = scanCallouts(doc);
@@ -578,7 +579,6 @@ function buildDecorations(state: EditorState, cls: LineClassification, cursorLin
   });
 
   // Inline citations (cursor-aware per-match, skip fenced code + inline code + links)
-  const cursorPos = state.selection.main.head;
   const fencedLines = fencedLineSet(cls.fencedBlocks);
   for (let ln = 1; ln <= doc.lines; ln++) {
     if (fencedLines.has(ln)) continue;
@@ -640,21 +640,35 @@ function buildDecorations(state: EditorState, cls: LineClassification, cursorLin
 // ---------------------------------------------------------------------------
 // StateField
 // ---------------------------------------------------------------------------
-const markdownDecoField = StateField.define<{ cursorLine: number; cursorPos: number; cls: LineClassification; decos: DecorationSet }>({
-  create(state) {
-    const cursorPos = state.selection.main.head;
-    const cursorLine = state.doc.lineAt(cursorPos).number;
-    const cls = classifyLines(state.doc);
-    return { cursorLine, cursorPos, cls, decos: buildDecorations(state, cls, cursorLine) };
-  },
+interface MarkdownDecoState {
+  /** Whether the user has placed the cursor or edited since the file opened.
+   * Until then the cursor is only a remembered position, and the element it is
+   * in renders like the others instead of showing its source. */
+  cursorActive: boolean;
+  cls: LineClassification;
+  decos: DecorationSet;
+}
+
+function markdownDecoState(state: EditorState, cls: LineClassification, cursorActive: boolean): MarkdownDecoState {
+  const cursorPos = cursorActive ? state.selection.main.head : -1;
+  const cursorLine = cursorActive ? state.doc.lineAt(cursorPos).number : -1;
+  return { cursorActive, cls, decos: buildDecorations(state, cls, cursorLine, cursorPos) };
+}
+
+const markdownDecoField = StateField.define<MarkdownDecoState>({
+  create: (state) => markdownDecoState(state, classifyLines(state.doc), false),
   update(value, tr) {
-    const cursorPos = tr.state.selection.main.head;
-    const cursorLine = tr.state.doc.lineAt(cursorPos).number;
-    const docChanged = tr.docChanged;
-    const posChanged = cursorPos !== value.cursorPos;
-    if (!docChanged && !posChanged) return value;
-    const cls = docChanged ? classifyLines(tr.state.doc) : value.cls;
-    return { cursorLine, cursorPos, cls, decos: buildDecorations(tr.state, cls, cursorLine) };
+    const cursorActive = value.cursorActive
+      || tr.selection !== undefined
+      || (tr.docChanged && !tr.annotation(contentSync));
+    const cursorMoved = cursorActive
+      && (!value.cursorActive || tr.state.selection.main.head !== tr.startState.selection.main.head);
+    // The parser works in the background on long documents, and its progress
+    // arrives in transactions that change neither the text nor the cursor.
+    const treeChanged = syntaxTree(tr.state) !== syntaxTree(tr.startState);
+    if (!tr.docChanged && !cursorMoved && !treeChanged) return value;
+    const cls = tr.docChanged ? classifyLines(tr.state.doc) : value.cls;
+    return markdownDecoState(tr.state, cls, cursorActive);
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });

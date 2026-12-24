@@ -2,6 +2,13 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Fixes: Tables While Saving and When a File Opens
+
+- Auto-save after editing a table no longer moves the cursor and the view to the start of the file. The save formats the table, and the editor now applies only the resulting spacing changes instead of replacing the whole document.
+- Tables render as soon as a file opens. Before, a table past the first 3,000 characters stayed raw until a click, and so did the table the remembered cursor was in. A table now shows its source only once the user places the cursor in it or edits.
+- Loading saved or external content into the editor no longer counts as an edit, so a formatted table is not saved twice and a file with CRLF line endings is not marked dirty when it opens.
+- How it works: `docs/06-architecture.md` § Buffer ownership and `docs/extension-guides/add-cm-preview-widget.md` § Pitfalls.
+
 ## Fixes: Scroll Position per Tab and Citations in Tables
 
 - Switching back to a tab shows the note where it was left, in the edit view and in the preview. Before, the edit view and the preview reopened at the top (an untitled tab's preview kept the previous untitled tab's offset). The edit view records the line at the top of the view, not a pixel offset, so tables, images and diagrams above it no longer shift where it lands. The raw view still opens at the top. How it works: `docs/06-architecture.md` § Buffer ownership.

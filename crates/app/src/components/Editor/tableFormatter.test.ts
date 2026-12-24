@@ -209,4 +209,16 @@ describe("formatMarkdownTables", () => {
     expect(result).toContain("| A   | B   |");
     expect(result).toContain("| X|Y|"); // inside code block — unchanged
   });
+
+  it("leaves lines alone when an extra cell of the second one holds text", () => {
+    const input = "| A |\n| - | hello |";
+    expect(formatMarkdownTables(input)).toBe(input);
+    expect(formatTable(input.split("\n"))).toEqual(input.split("\n"));
+  });
+
+  it("formats a table whose delimiter row has an empty or unfinished extra cell", () => {
+    const expected = "| A   | B   |\n| --- | --- |";
+    expect(formatMarkdownTables("| A | B |\n| --- | --- | |")).toBe(expected);
+    expect(formatMarkdownTables("| A | B |\n| --- | --- | - |")).toBe(expected);
+  });
 });

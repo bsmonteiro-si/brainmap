@@ -252,6 +252,8 @@ A synchronous, display-only decoration with no cache goes into `markdownDecorati
 | `Transaction` has no `view` | `StateField.update` receives a `Transaction`, not a `ViewUpdate`. Use `EditorView.updateListener` to access the view for async operations. |
 | `Widget.eq()` must compare cache | If `eq()` only compares `source`, CM6 reuses the old DOM and the loading state is never replaced with the rendered content. |
 | `view.dispatch()` after `await` | The view may be destroyed. Always wrap in try/catch. |
+| `syntaxTree(state)` is partial | A new state has only its first 3,000 characters parsed. The rest arrives in transactions that change neither the text nor the selection, so a field that reads the tree must also rebuild when `syntaxTree(tr.state) !== syntaxTree(tr.startState)`. `MarkdownEditor` parses for up to 100 ms on open, which covers most files but not all. |
+| Restored cursor is not a user cursor | An opened file has its cursor at 0 or where the tab left it. A widget that shows its source at the cursor should ignore that position until the user places the cursor or edits, as `markdownDecoField` does with `cursorActive`. |
 | Indented fences | `scanFencedBlocks` regex must allow up to 3 spaces of leading indentation (CommonMark spec). Closing fences must be trimmed on both ends. |
 | Mermaid SVG hardcodes width | `mermaid.render()` sets a `width` attribute on the SVG. Remove it with `svg.removeAttribute("width")` so CSS constraints apply. |
 | Settings in `useEffect` deps | Adding a styling-only setting to the editor's `useEffect` dependency array causes full editor recreation (losing scroll/cursor). Read from store in the widget instead, or use a ViewPlugin for live updates. |

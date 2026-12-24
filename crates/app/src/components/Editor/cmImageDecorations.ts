@@ -236,7 +236,8 @@ function createImageField(notePath: string) {
     update(value, tr) {
       const cursorLine = tr.state.doc.lineAt(tr.state.selection.main.head).number;
       const hasRenderEffect = tr.effects.some((e) => e.is(imageRenderEffect));
-      if (!tr.docChanged && cursorLine === value.cursorLine && !hasRenderEffect) {
+      const treeChanged = syntaxTree(tr.state) !== syntaxTree(tr.startState);
+      if (!tr.docChanged && cursorLine === value.cursorLine && !hasRenderEffect && !treeChanged) {
         return value;
       }
       return {

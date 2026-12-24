@@ -2,7 +2,7 @@ import { useRef, useEffect } from "react";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, redo, indentWithTab } from "@codemirror/commands";
-import { indentUnit } from "@codemirror/language";
+import { forceParsing, indentUnit } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { useUIStore, THEME_BASE } from "../../stores/uiStore";
@@ -23,6 +23,11 @@ import { isLatexSource, isTexFile } from "../../utils/fileExtensions";
 import { useGraphStore } from "../../stores/graphStore";
 import { TOP_SCROLL, type ScrollAnchor } from "../../stores/tabStore";
 import { restoreScrollAnchor, scrollAnchorOf } from "./editorScroll";
+import { contentSync, normalizeLineEndings, syncContent } from "./contentSync";
+
+/** How long opening a markdown file may block on parsing it. The rest of a
+ * longer file is parsed in the background. */
+const OPEN_PARSE_MS = 100;
 
 interface Props {
   notePath: string;
@@ -133,7 +138,7 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
         closeBrackets(),
         search(),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !update.transactions.every((tr) => !tr.docChanged || tr.annotation(contentSync))) {
             onChangeRef.current(update.state.doc.toString());
           }
         }),
@@ -147,8 +152,21 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
       extensions.push(darkEditorTheme);
     }
 
+    // Cursor to restore: the destroyed view's when this run recreates the same
+    // file's view, otherwise the tab state's; the scroll position follows the
+    // same rule below. The workspace root is in the key because a segment
+    // switch can show the same relative path.
+    const fileKey = `${wsRoot ?? ""}::${notePath}`;
+    const carried = carryRef.current?.fileKey === fileKey ? carryRef.current : null;
+    carryRef.current = null;
+    const doc = normalizeLineEndings(contentRef.current);
+    const cursorPos = carried?.cursorPos ?? restoreCursorPos ?? 0;
+
+    // The cursor is part of the initial state, not a later transaction, which
+    // would count as the user moving it (see markdownDecoField).
     const state = EditorState.create({
-      doc: contentRef.current,
+      doc,
+      selection: { anchor: cursorPos <= doc.length ? cursorPos : 0 },
       extensions,
     });
 
@@ -164,16 +182,11 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
       patchCMScaleDetection(view.dom, uiZoomRef);
     }
 
-    // Restore scroll position and cursor: the destroyed view's when this run
-    // recreates the same file's view, otherwise the tab state's. The workspace
-    // root is in the key because a segment switch can show the same relative path.
-    const fileKey = `${wsRoot ?? ""}::${notePath}`;
-    const carried = carryRef.current?.fileKey === fileKey ? carryRef.current : null;
-    carryRef.current = null;
-    const cursorPos = carried?.cursorPos ?? restoreCursorPos;
-    if (cursorPos && cursorPos > 0 && cursorPos <= view.state.doc.length) {
-      view.dispatch({ selection: { anchor: cursorPos } });
-    }
+    // A new state has only its first 3000 characters parsed, and the rest
+    // follows about half a second later in WKWebView. Tables would show raw
+    // until then, and the scroll position would be restored over them.
+    if (!raw) forceParsing(view, view.state.doc.length, OPEN_PARSE_MS);
+
     restoreScrollAnchor(view, carried?.scroll ?? restoreScroll ?? TOP_SCROLL);
     onViewReady?.(view);
 
@@ -189,14 +202,7 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
   // without recreating the editor
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
-
-    const currentDoc = view.state.doc.toString();
-    if (currentDoc !== content) {
-      view.dispatch({
-        changes: { from: 0, to: currentDoc.length, insert: content },
-      });
-    }
+    if (view) syncContent(view, content);
   }, [content]);
 
   return <div ref={containerRef} style={{ height: "100%" }} />;

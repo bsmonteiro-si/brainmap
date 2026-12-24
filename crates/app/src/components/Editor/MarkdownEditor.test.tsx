@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
-import type { EditorView } from "@codemirror/view";
-import { language } from "@codemirror/language";
+import { EditorView } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { forceParsing, language } from "@codemirror/language";
 
 vi.mock("../../utils/logger", () => ({
   log: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
@@ -17,6 +18,10 @@ import { latexLanguage } from "./cmLatexLanguage";
 import { useUIStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { scrollAnchorOf } from "./editorScroll";
+import { markdownDecorations, TableWidget } from "./cmMarkdownDecorations";
+import { imageDecorations } from "./cmImageDecorations";
+import { markdownLanguageExtensions } from "./cmMarkdownDisplay";
+import { formatMarkdownTables } from "./tableFormatter";
 
 /** Mounts the editor and returns the CodeMirror view it created. */
 function mountEditor(props: { notePath: string; raw?: boolean; content?: string; readOnly?: boolean }): EditorView {
@@ -181,5 +186,127 @@ describe("MarkdownEditor, scroll position", () => {
     const second = views[1];
     expect(scrollAnchorOf(second)).toEqual(position);
     expect(second.state.selection.main.head).toBe(line.from + 2);
+  });
+});
+
+describe("MarkdownEditor, content sync after a save", () => {
+  afterEach(cleanup);
+
+  function mountSynced(content: string) {
+    const views: EditorView[] = [];
+    const onChange = vi.fn();
+    const element = (body: string) => (
+      <MarkdownEditor notePath="note.md" content={body} onChange={onChange} onViewReady={(v) => { if (v) views.push(v); }} />
+    );
+    const { rerender } = render(element(content));
+    return { view: views[0], onChange, sync: (body: string) => rerender(element(body)) };
+  }
+
+  const intro = Array.from({ length: 50 }, (_, i) => `Line ${i + 1}`).join("\n");
+
+  it("keeps the cursor in the cell being edited when the save formats the table", () => {
+    const body = `${intro}\n\n|Name|B|\n|-|-|\n|x|second cell|\n|longer name|y|\n\nEnd`;
+    const { view, sync } = mountSynced(body);
+    const cursor = body.indexOf("second") + 3;
+    view.dispatch({ selection: { anchor: cursor } });
+
+    const formatted = formatMarkdownTables(body);
+    expect(formatted).not.toBe(body);
+    sync(formatted);
+
+    expect(view.state.doc.toString()).toBe(formatted);
+    expect(view.state.selection.main.head).toBe(formatted.indexOf("second") + 3);
+  });
+
+  it("does not report synced content as an edit", () => {
+    const { view, onChange, sync } = mountSynced("one");
+
+    sync("one two");
+
+    expect(view.state.doc.toString()).toBe("one two");
+    expect(onChange).not.toHaveBeenCalled();
+    view.dispatch({ changes: { from: 0, insert: "x" } });
+    expect(onChange).toHaveBeenCalledWith("xone two");
+  });
+
+  it("does not report a CRLF file as edited when it opens", () => {
+    const { view, onChange } = mountSynced("one\r\ntwo");
+
+    expect(view.state.doc.toString()).toBe("one\ntwo");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("MarkdownEditor, tables when a file opens", () => {
+  afterEach(cleanup);
+
+  const table = "| Head | B |\n|---|---|\n| cell | y |";
+
+  function open(content: string, restoreCursorPos = 0): EditorView {
+    const views: EditorView[] = [];
+    render(
+      <MarkdownEditor
+        notePath="note.md"
+        content={content}
+        onChange={() => {}}
+        onViewReady={(v) => { if (v) views.push(v); }}
+        restoreCursorPos={restoreCursorPos}
+      />,
+    );
+    return views[0];
+  }
+
+  /** Start positions of the tables shown as widgets. */
+  function renderedTables(view: EditorView): number[] {
+    const found: number[] = [];
+    for (const source of view.state.facet(EditorView.decorations)) {
+      if (typeof source === "function") continue;
+      source.between(0, view.state.doc.length, (from, _to, deco) => {
+        if (deco.spec.widget instanceof TableWidget) found.push(from);
+      });
+    }
+    return found;
+  }
+
+  it("renders a table far below the start of a long file", () => {
+    const content = `${"Some paragraph text.\n\n".repeat(1000)}${table}\n`;
+
+    expect(renderedTables(open(content))).toEqual([content.indexOf("| Head")]);
+  });
+
+  it("renders the table the restored cursor is in, until the user moves or edits", () => {
+    const content = `Intro\n\n${table}\n\nEnd`;
+    const view = open(content, content.indexOf("cell"));
+    expect(view.state.selection.main.head).toBe(content.indexOf("cell"));
+    expect(renderedTables(view)).toEqual([7]);
+
+    view.dispatch({ selection: { anchor: content.indexOf("cell") } });
+    expect(renderedTables(view)).toEqual([]);
+
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(renderedTables(view)).toEqual([7]);
+  });
+
+  it("updates tables and images when the background parser reaches them", () => {
+    const content = `${"Some paragraph text.\n\n".repeat(1000)}![alt](pic.png)\n\n${table}\n`;
+    const state = EditorState.create({
+      doc: content,
+      extensions: [...markdownLanguageExtensions({ isDark: false, codeTheme: "auto" }), markdownDecorations(), imageDecorations("note.md")],
+    });
+    const view = new EditorView({ state });
+    const blockWidgets = () => view.state.facet(EditorView.decorations).reduce(
+      (n, source) => n + (typeof source === "function" ? 0 : source.size), 0);
+    const before = blockWidgets();
+
+    forceParsing(view, content.length, 5000);
+
+    expect(renderedTables(view)).toHaveLength(1);
+    // The dimmed image URL, the image preview and the table.
+    expect(blockWidgets() - before).toBe(3);
+    view.destroy();
+  });
+
+  it("renders a table on the first line of a file", () => {
+    expect(renderedTables(open(`${table}\n\nEnd`))).toEqual([0]);
   });
 });
