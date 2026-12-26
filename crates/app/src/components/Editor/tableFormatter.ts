@@ -11,20 +11,33 @@
 // ---------------------------------------------------------------------------
 // Cell parsing (canonical location — also used by cmMarkdownDecorations.ts)
 // ---------------------------------------------------------------------------
-export function parseCells(line: string): string[] {
-  const cells: string[] = [];
-  let current = "";
-  let escaped = false;
-  for (const ch of line) {
-    if (escaped) { current += ch; escaped = false; continue; }
-    if (ch === "\\") { current += "\\"; escaped = true; continue; }
-    if (ch === "|") { cells.push(current.trim()); current = ""; continue; }
-    current += ch;
+export interface CellRange {
+  /** Trimmed cell text */
+  text: string;
+  /** Offset of `text` in the line */
+  from: number;
+}
+
+export function parseCellRanges(line: string): CellRange[] {
+  const cells: CellRange[] = [];
+  let start = 0;
+  const pushCell = (end: number) => {
+    const raw = line.slice(start, end);
+    cells.push({ text: raw.trim(), from: start + raw.length - raw.trimStart().length });
+    start = end + 1;
+  };
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === "|") pushCell(i);
   }
-  cells.push(current.trim());
-  if (cells.length > 0 && cells[0] === "") cells.shift();
-  if (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
+  pushCell(line.length);
+  if (cells.length > 0 && cells[0].text === "") cells.shift();
+  if (cells.length > 0 && cells[cells.length - 1].text === "") cells.pop();
   return cells;
+}
+
+export function parseCells(line: string): string[] {
+  return parseCellRanges(line).map((cell) => cell.text);
 }
 
 export type Alignment = "left" | "center" | "right";

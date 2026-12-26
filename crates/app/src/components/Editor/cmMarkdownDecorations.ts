@@ -13,10 +13,11 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { RangeSetBuilder, StateField, type Text, type Extension } from "@codemirror/state";
+import { Annotation, RangeSetBuilder, StateField, type Text, type Extension } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { formatTable, isTableFormatted, parseCells, parseAlignment, DELIM_CELL_RE, type Alignment } from "./tableFormatter";
+import { formatTable, isTableFormatted, parseCells, parseCellRanges, parseAlignment, DELIM_CELL_RE, type Alignment } from "./tableFormatter";
+import { checkboxState, isChecklist, toggledCheckbox } from "./tableCheckboxes";
 import { contentSync } from "./contentSync";
 import { scanCallouts } from "./cmCalloutDecorations";
 import { CALLOUT_TYPES, CALLOUT_FALLBACK } from "./calloutTypes";
@@ -241,6 +242,16 @@ function renderCitationMarks(type: string, source: string, content: string): str
   );
 }
 
+function createCheckbox(checked: boolean): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.className = "cm-checkbox-widget";
+  input.tabIndex = -1;
+  input.setAttribute("aria-label", checked ? "Checked" : "Unchecked");
+  return input;
+}
+
 export class TableWidget extends WidgetType {
   constructor(
     readonly data: TableData,
@@ -287,12 +298,21 @@ export class TableWidget extends WidgetType {
     // Body
     if (this.data.rows.length > 0) {
       const tbody = document.createElement("tbody");
-      for (const row of this.data.rows) {
+      const checklist = isChecklist(this.data.rows);
+      for (const [rowIndex, row] of this.data.rows.entries()) {
         const tr = document.createElement("tr");
         for (let i = 0; i < row.length; i++) {
           const td = document.createElement("td");
           td.style.textAlign = this.data.alignments[i] || "left";
-          td.innerHTML = renderTableCell(row[i]);
+          const checked = checklist ? checkboxState(row[i]) : null;
+          if (checked === null) {
+            td.innerHTML = renderTableCell(row[i]);
+          } else {
+            td.className = "cm-table-checkbox-cell";
+            td.dataset.row = String(rowIndex);
+            td.dataset.column = String(i);
+            td.appendChild(createCheckbox(checked));
+          }
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -311,6 +331,14 @@ export class TableWidget extends WidgetType {
     }
 
     return wrapper;
+  }
+
+  /** Reuses the wrapper, which holds the horizontal scroll position. */
+  updateDOM(dom: HTMLElement): boolean {
+    const next = this.toDOM();
+    dom.style.cssText = next.style.cssText;
+    dom.replaceChildren(...next.childNodes);
+    return true;
   }
 
   get estimatedHeight(): number {
@@ -655,12 +683,16 @@ function markdownDecoState(state: EditorState, cls: LineClassification, cursorAc
   return { cursorActive, cls, decos: buildDecorations(state, cls, cursorLine, cursorPos) };
 }
 
+/** Marks a checkbox toggled in a rendered table. It does not count as placing
+ * the cursor, which would turn the table the remembered cursor is in to source. */
+const tableCheckboxToggle = Annotation.define<boolean>();
+
 const markdownDecoField = StateField.define<MarkdownDecoState>({
   create: (state) => markdownDecoState(state, classifyLines(state.doc), false),
   update(value, tr) {
     const cursorActive = value.cursorActive
       || tr.selection !== undefined
-      || (tr.docChanged && !tr.annotation(contentSync));
+      || (tr.docChanged && !tr.annotation(contentSync) && !tr.annotation(tableCheckboxToggle));
     const cursorMoved = cursorActive
       && (!value.cursorActive || tr.state.selection.main.head !== tr.startState.selection.main.head);
     // The parser works in the background on long documents, and its progress
@@ -720,11 +752,70 @@ const tableFormatClickHandler = EditorView.domEventHandlers({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Table checkbox click handler
+// ---------------------------------------------------------------------------
+function tableCheckboxCell(event: Event): HTMLElement | null {
+  return event.target instanceof Element ? event.target.closest<HTMLElement>(".cm-table-checkbox-cell") : null;
+}
+
+/** The last checked and unchecked symbols that toggles replaced in each editor.
+ * Checking the only ◻ of a file removes it from the text; unchecking brings it
+ * back from here. */
+const replacedSymbols = new WeakMap<EditorView, Map<boolean, string>>();
+
+function toggleTableCheckbox(view: EditorView, cell: HTMLElement): void {
+  const { state } = view;
+  if (state.readOnly) return;
+  const pos = view.posAtDOM(cell);
+  const tables: { from: number; to: number }[] = [];
+  state.field(markdownDecoField).decos.between(pos, pos, (from, to, deco) => {
+    if (deco.spec.widget instanceof TableWidget) tables.push({ from, to });
+  });
+  if (tables.length === 0) return;
+  const { from, to } = tables[0];
+
+  // The header and the delimiter row come before the first body row.
+  const line = state.doc.line(state.doc.lineAt(from).number + 2 + Number(cell.dataset.row));
+  const source = parseCellRanges(line.text)[Number(cell.dataset.column)];
+  if (!source) return;
+  const checked = checkboxState(source.text);
+  if (checked === null) return;
+  const replaced = replacedSymbols.get(view) ?? new Map<boolean, string>();
+  const insert = toggledCheckbox(source.text, [state.sliceDoc(from, to), state.doc.toString(), replaced.get(!checked) ?? ""]);
+  if (insert === null) return;
+  replacedSymbols.set(view, replaced.set(checked, source.text));
+  const start = line.from + source.from;
+  view.dispatch({
+    changes: { from: start, to: start + source.text.length, insert },
+    annotations: tableCheckboxToggle.of(true),
+    userEvent: "input.toggle",
+  });
+}
+
+/** The whole cell is the target: a click that just misses the box would
+ * otherwise place the cursor and turn the table to source. */
+const tableCheckboxClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const cell = tableCheckboxCell(event);
+    if (!cell || event.button !== 0 || event.ctrlKey) return false;
+    event.preventDefault();
+    toggleTableCheckbox(view, cell);
+    return true;
+  },
+  // The document decides the state, not the browser's own toggle.
+  click(event) {
+    if (!tableCheckboxCell(event)) return false;
+    event.preventDefault();
+    return true;
+  },
+});
+
 // Table context menu removed — consolidated into cmContextMenu.ts
 
 // ---------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------
 export function markdownDecorations(): Extension {
-  return [markdownDecoField, tableFormatClickHandler];
+  return [markdownDecoField, tableFormatClickHandler, tableCheckboxClickHandler];
 }

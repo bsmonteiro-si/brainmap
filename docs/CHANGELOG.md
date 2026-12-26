@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Editor: Checkboxes in Tables and Column Wrapping
+
+- A table cell that holds only a box, `[ ]`/`[x]` or a symbol such as `◻`, `☐`, `⬜`, `☑` and `✅`, shows as a checkbox in the edit view, and a click anywhere in the cell toggles it. The file keeps the symbols it already uses: the opposite one is taken from the same table, then from the rest of the document. A table that also has `❌` cells is a yes/no comparison and stays text. The preview shows the symbols as before.
+- Fixed: in the edit view, a short column next to long ones shrank until its words broke in the middle ("St / at / us"). Columns now wrap between words, as in the preview, and a table with a long unbreakable word scrolls sideways on its own.
+- How it works: `docs/extension-guides/add-cm-preview-widget.md` § Pitfalls.
+
 ## Fixes: Tables While Saving and When a File Opens
 
 - Auto-save after editing a table no longer moves the cursor and the view to the start of the file. The save formats the table, and the editor now applies only the resulting spacing changes instead of replacing the whole document.

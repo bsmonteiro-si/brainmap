@@ -18,6 +18,7 @@
 - [LaTeX scan timing test is flaky](latex-scan-timing-test-flaky.md) — timing-ratio property test failed once under full-suite load (editor, test)
 - [`e2e-app.sh stop` leaves Vite running](e2e-app-stop-leaves-vite-running.md) — orphan Vite keeps port 1520, so the next start fails (e2e, bug)
 - [E2E screenshot captures the installed app](e2e-screenshot-captures-installed-app.md) — isolated socket screenshots show the installed app's window (e2e, bug)
+- [`table-save-and-open.spec.ts` fails](e2e-table-save-and-open-fails.md) — the edited cell never scrolls into view; fails at HEAD too, cause unknown (e2e, debt)
 - [E2E async `executeJs` results are ignored](e2e-async-executejs-results-ignored.md) — two canvas specs read values from async snippets that never arrive; seed restore in `canvas-undo-scope` never runs (e2e, bug)
 - [Buffer owner taken from `activeTabId` outside editorStore](active-tab-id-used-as-buffer-owner-outside-editor-store.md) — delete-confirm navigation, `MoveToDialog` folder move, auto-save and shortcuts still assume active tab equals buffer (editor, bug)
 - [Rename re-open saves dirty buffer to the old path](rename-reopen-saves-dirty-buffer-to-old-path.md) — a still-dirty plain file is recreated at its old path after a move; edit survives in the tab stash (editor, bug)
