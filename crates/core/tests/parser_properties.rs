@@ -22,6 +22,7 @@ fn valid_note_types() -> Vec<&'static str> {
     ]
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_yaml(
     id: &str,
     title: &str,

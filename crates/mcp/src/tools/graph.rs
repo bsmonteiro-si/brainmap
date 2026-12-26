@@ -10,7 +10,11 @@ use crate::server::BrainMapMcp;
 pub fn neighbors(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
     let depth = arg_usize(arguments, "depth").unwrap_or(1);
     let direction = match arg_str(arguments, "direction").as_deref() {
@@ -26,7 +30,9 @@ pub fn neighbors(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
     };
     let rp = brainmap_core::model::RelativePath::new(&path);
     let rel_filter: Option<Vec<String>> = rel.map(|r| vec![r]);
-    let subgraph = ws.graph.neighbors(&rp, depth, &direction, rel_filter.as_ref().map(|v| v.as_slice()));
+    let subgraph = ws
+        .graph
+        .neighbors(&rp, depth, &direction, rel_filter.as_deref());
 
     BrainMapMcp::ok_json(&subgraph)
 }
@@ -34,11 +40,19 @@ pub fn neighbors(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
 pub fn find_path(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let source = match arg_str(arguments, "source") {
         Some(s) => s,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("source argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "source argument required".into(),
+            ))
+        }
     };
     let target = match arg_str(arguments, "target") {
         Some(t) => t,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("target argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "target argument required".into(),
+            ))
+        }
     };
     let max_depth = arg_usize(arguments, "max_depth");
 
@@ -66,15 +80,13 @@ pub fn find_path(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
                 "path": hops,
             }))
         }
-        Ok(None) => {
-            BrainMapMcp::ok_json(&serde_json::json!({
-                "source": source,
-                "target": target,
-                "found": false,
-                "hops": 0,
-                "path": [],
-            }))
-        }
+        Ok(None) => BrainMapMcp::ok_json(&serde_json::json!({
+            "source": source,
+            "target": target,
+            "found": false,
+            "hops": 0,
+            "path": [],
+        })),
         Err(e) => BrainMapMcp::err_result(&e),
     }
 }
@@ -82,7 +94,11 @@ pub fn find_path(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
 pub fn subgraph_tool(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
     let depth = arg_usize(arguments, "depth").unwrap_or(2);
     let rel = arg_str(arguments, "rel");

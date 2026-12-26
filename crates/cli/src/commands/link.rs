@@ -93,7 +93,10 @@ pub fn execute(cmd: LinkCommands, workspace_path: &Path, format: &OutputFormat) 
                     });
                 }
                 OutputFormat::Text => {
-                    output::print_text(&format!("Created link: {} -> {} ({})", source, target, relationship));
+                    output::print_text(&format!(
+                        "Created link: {} -> {} ({})",
+                        source, target, relationship
+                    ));
                 }
             }
         }

@@ -101,10 +101,14 @@ pub fn execute(
 
             match format {
                 OutputFormat::Json => {
-                    output::print_json(&serde_json::json!({ "key": k, "value": v, "updated": true }));
+                    output::print_json(
+                        &serde_json::json!({ "key": k, "value": v, "updated": true }),
+                    );
                 }
                 OutputFormat::Yaml => {
-                    output::print_yaml(&serde_json::json!({ "key": k, "value": v, "updated": true }));
+                    output::print_yaml(
+                        &serde_json::json!({ "key": k, "value": v, "updated": true }),
+                    );
                 }
                 OutputFormat::Text => {
                     output::print_text(&format!("Set {} = {}", k, v));

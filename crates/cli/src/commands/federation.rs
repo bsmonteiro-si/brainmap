@@ -12,16 +12,11 @@ use crate::OutputFormat;
 #[derive(Subcommand)]
 pub enum FederationCommands {
     #[command(about = "Add a federated workspace")]
-    Add {
-        name: String,
-        path: String,
-    },
+    Add { name: String, path: String },
     #[command(about = "List federated workspaces")]
     List,
     #[command(about = "Remove a federated workspace")]
-    Remove {
-        name: String,
-    },
+    Remove { name: String },
 }
 
 #[derive(Serialize)]
@@ -48,7 +43,11 @@ struct FederationRemoved {
     removed: bool,
 }
 
-pub fn execute(cmd: FederationCommands, workspace_path: &Path, format: &OutputFormat) -> Result<()> {
+pub fn execute(
+    cmd: FederationCommands,
+    workspace_path: &Path,
+    format: &OutputFormat,
+) -> Result<()> {
     let ws = Workspace::open(workspace_path)?;
     let brainmap_dir = ws.root.join(".brainmap");
 
@@ -60,16 +59,10 @@ pub fn execute(cmd: FederationCommands, workspace_path: &Path, format: &OutputFo
 
             match format {
                 OutputFormat::Json => {
-                    output::print_json(&FederationAdded {
-                        name,
-                        path,
-                    });
+                    output::print_json(&FederationAdded { name, path });
                 }
                 OutputFormat::Yaml => {
-                    output::print_yaml(&FederationAdded {
-                        name,
-                        path,
-                    });
+                    output::print_yaml(&FederationAdded { name, path });
                 }
                 OutputFormat::Text => {
                     output::print_text(&format!("Added federation: {} -> {}", name, path));

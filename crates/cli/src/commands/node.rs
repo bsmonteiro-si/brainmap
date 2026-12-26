@@ -91,7 +91,6 @@ pub(crate) fn parse_key_value(s: &str) -> std::result::Result<(String, String), 
     Ok((s[..pos].to_string(), s[pos + 1..].to_string()))
 }
 
-
 fn extra_from_fields(fields: Vec<(String, String)>) -> HashMap<String, serde_yaml::Value> {
     fields
         .into_iter()
@@ -314,7 +313,7 @@ pub fn execute(cmd: NodeCommands, workspace_path: &Path, format: &OutputFormat) 
                 };
                 match format {
                     OutputFormat::Json => output::print_json(&result),
-                OutputFormat::Yaml => output::print_yaml(&result),
+                    OutputFormat::Yaml => output::print_yaml(&result),
                     OutputFormat::Text => {
                         println!("Would move {} -> {}", old_path, new_path);
                         if result.affected_files.is_empty() {
@@ -375,7 +374,7 @@ pub fn execute(cmd: NodeCommands, workspace_path: &Path, format: &OutputFormat) 
                 };
                 match format {
                     OutputFormat::Json => output::print_json(&result),
-                OutputFormat::Yaml => output::print_yaml(&result),
+                    OutputFormat::Yaml => output::print_yaml(&result),
                     OutputFormat::Text => {
                         if result.backlinks.is_empty() {
                             output::print_text(&format!("{} can be safely deleted", path));
@@ -412,11 +411,7 @@ pub fn execute(cmd: NodeCommands, workspace_path: &Path, format: &OutputFormat) 
             offset,
         } => {
             let ws = Workspace::open(workspace_path)?;
-            let all = ws.list_nodes(
-                r#type.as_deref(),
-                tag.as_deref(),
-                status.as_deref(),
-            );
+            let all = ws.list_nodes(r#type.as_deref(), tag.as_deref(), status.as_deref());
 
             let total = all.len();
             let page: Vec<NodeSummary> = all
@@ -444,7 +439,13 @@ pub fn execute(cmd: NodeCommands, workspace_path: &Path, format: &OutputFormat) 
                     });
                 }
                 OutputFormat::Text => {
-                    println!("{} note(s) (showing {}-{} of {})", total, offset + 1, offset + page.len(), total);
+                    println!(
+                        "{} note(s) (showing {}-{} of {})",
+                        total,
+                        offset + 1,
+                        offset + page.len(),
+                        total
+                    );
                     for n in &page {
                         println!("  {} [{}] {}", n.path, n.r#type, n.title);
                     }

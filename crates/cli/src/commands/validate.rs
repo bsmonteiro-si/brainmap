@@ -25,8 +25,14 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
     let ws = Workspace::open(workspace_path)?;
     let issues = ws.validate();
 
-    let error_count = issues.iter().filter(|i| i.severity == Severity::Error).count();
-    let warning_count = issues.iter().filter(|i| i.severity == Severity::Warning).count();
+    let error_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let warning_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Warning)
+        .count();
 
     let issue_infos: Vec<IssueInfo> = issues
         .iter()
@@ -58,7 +64,11 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
             } else {
                 println!("{} error(s), {} warning(s):", error_count, warning_count);
                 for i in &issue_infos {
-                    let prefix = if i.severity == "error" { "ERROR" } else { "WARN" };
+                    let prefix = if i.severity == "error" {
+                        "ERROR"
+                    } else {
+                        "WARN"
+                    };
                     println!("  [{}] {}", prefix, i.message);
                 }
             }
@@ -66,9 +76,10 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
     }
 
     if error_count > 0 {
-        return Err(brainmap_core::BrainMapError::ConfigError(
-            format!("{} validation error(s) found", error_count),
-        ));
+        return Err(brainmap_core::BrainMapError::ConfigError(format!(
+            "{} validation error(s) found",
+            error_count
+        )));
     }
     Ok(())
 }

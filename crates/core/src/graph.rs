@@ -120,7 +120,7 @@ impl Graph {
                     }
                 }
 
-                let neighbor = if &edge.source == &current {
+                let neighbor = if edge.source == current {
                     &edge.target
                 } else {
                     &edge.source
@@ -203,8 +203,8 @@ impl Graph {
         self.nodes
             .keys()
             .filter(|path| {
-                let out_empty = self.outgoing.get(*path).map_or(true, |e| e.is_empty());
-                let in_empty = self.incoming.get(*path).map_or(true, |e| e.is_empty());
+                let out_empty = self.outgoing.get(*path).is_none_or(|e| e.is_empty());
+                let in_empty = self.incoming.get(*path).is_none_or(|e| e.is_empty());
                 out_empty && in_empty
             })
             .cloned()

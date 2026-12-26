@@ -18,7 +18,7 @@ pub fn execute(
 
     match format {
         OutputFormat::Json => output::print_json(&subgraph),
-                OutputFormat::Yaml => output::print_yaml(&subgraph),
+        OutputFormat::Yaml => output::print_yaml(&subgraph),
         OutputFormat::Text => {
             println!(
                 "{} node(s), {} edge(s) within {} hop(s) of {}:",

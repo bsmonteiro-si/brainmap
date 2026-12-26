@@ -72,31 +72,29 @@ pub fn execute(
                 }
             }
         }
-        None => {
-            match format {
-                OutputFormat::Json => {
-                    output::print_json(&PathOutput {
-                        source: source.to_string(),
-                        target: target.to_string(),
-                        found: false,
-                        hops: 0,
-                        path: vec![],
-                    });
-                }
-                OutputFormat::Yaml => {
-                    output::print_yaml(&PathOutput {
-                        source: source.to_string(),
-                        target: target.to_string(),
-                        found: false,
-                        hops: 0,
-                        path: vec![],
-                    });
-                }
-                OutputFormat::Text => {
-                    output::print_text("No path found.");
-                }
+        None => match format {
+            OutputFormat::Json => {
+                output::print_json(&PathOutput {
+                    source: source.to_string(),
+                    target: target.to_string(),
+                    found: false,
+                    hops: 0,
+                    path: vec![],
+                });
             }
-        }
+            OutputFormat::Yaml => {
+                output::print_yaml(&PathOutput {
+                    source: source.to_string(),
+                    target: target.to_string(),
+                    found: false,
+                    hops: 0,
+                    path: vec![],
+                });
+            }
+            OutputFormat::Text => {
+                output::print_text("No path found.");
+            }
+        },
     }
 
     Ok(())

@@ -10,7 +10,11 @@ use crate::server::BrainMapMcp;
 pub fn search(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let query = match arg_str(arguments, "query") {
         Some(q) => q,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("query argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "query argument required".into(),
+            ))
+        }
     };
     let type_filter = arg_str(arguments, "type");
     let tag_filter = arg_str(arguments, "tag");

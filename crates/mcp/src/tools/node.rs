@@ -8,11 +8,14 @@ use rmcp::model::CallToolResult;
 use super::{arg_bool, arg_str, arg_str_vec, arg_usize, JsonArgs};
 use crate::server::BrainMapMcp;
 
-
 pub fn node_get(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
 
     let ws = match BrainMapMcp::lock_workspace(workspace) {
@@ -68,11 +71,19 @@ pub fn node_list(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
 pub fn node_create(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
     let title = match arg_str(arguments, "title") {
         Some(t) => t,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("title argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "title argument required".into(),
+            ))
+        }
     };
     let note_type = arg_str(arguments, "type").unwrap_or_else(|| "concept".to_string());
     let tags = arg_str_vec(arguments, "tags").unwrap_or_default();
@@ -85,7 +96,17 @@ pub fn node_create(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> C
         Ok(guard) => guard,
         Err(err_result) => return err_result,
     };
-    match ws.create_note(&path, &title, &note_type, tags, status, source, summary, HashMap::new(), content) {
+    match ws.create_note(
+        &path,
+        &title,
+        &note_type,
+        tags,
+        status,
+        source,
+        summary,
+        HashMap::new(),
+        content,
+    ) {
         Ok(created) => BrainMapMcp::ok_json(&serde_json::json!({ "path": created.as_str() })),
         Err(e) => BrainMapMcp::err_result(&e),
     }
@@ -94,7 +115,11 @@ pub fn node_create(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> C
 pub fn node_update(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
     let clear_fields = arg_str_vec(arguments, "clear_fields").unwrap_or_default();
     let should_clear = |field: &str| clear_fields.iter().any(|f| f == field);
@@ -108,9 +133,12 @@ pub fn node_update(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> C
             Some(s) => {
                 let parsed = s.parse::<Status>().ok();
                 if parsed.is_none() {
-                    return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
-                        format!("invalid status: '{}' (expected draft, review, final, or archived)", s),
-                    ));
+                    return BrainMapMcp::err_result(
+                        &brainmap_core::BrainMapError::InvalidArgument(format!(
+                            "invalid status: '{}' (expected draft, review, final, or archived)",
+                            s
+                        )),
+                    );
                 }
                 Some(parsed)
             }
@@ -133,7 +161,9 @@ pub fn node_update(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> C
         Ok(guard) => guard,
         Err(err_result) => return err_result,
     };
-    match ws.update_note(&path, title, note_type, tags, status, source, summary, None, content) {
+    match ws.update_note(
+        &path, title, note_type, tags, status, source, summary, None, content,
+    ) {
         Ok(()) => BrainMapMcp::ok_json(&serde_json::json!({ "path": path, "updated": true })),
         Err(e) => BrainMapMcp::err_result(&e),
     }
@@ -142,11 +172,19 @@ pub fn node_update(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> C
 pub fn node_move(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let old_path = match arg_str(arguments, "old_path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("old_path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "old_path argument required".into(),
+            ))
+        }
     };
     let new_path = match arg_str(arguments, "new_path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("new_path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "new_path argument required".into(),
+            ))
+        }
     };
 
     let mut ws = match BrainMapMcp::lock_workspace(workspace) {
@@ -167,7 +205,11 @@ pub fn node_move(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Cal
 pub fn node_delete(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
     let force = arg_bool(arguments, "force").unwrap_or(false);
 

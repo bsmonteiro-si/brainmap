@@ -20,16 +20,11 @@ pub fn execute(
     let dir: Direction = direction.into();
 
     let rel_filter: Option<Vec<String>> = relationship.map(|r| vec![r.to_string()]);
-    let subgraph = ws.graph.neighbors(
-        &rp,
-        depth,
-        &dir,
-        rel_filter.as_ref().map(|v| v.as_slice()),
-    );
+    let subgraph = ws.graph.neighbors(&rp, depth, &dir, rel_filter.as_deref());
 
     match format {
         OutputFormat::Json => output::print_json(&subgraph),
-                OutputFormat::Yaml => output::print_yaml(&subgraph),
+        OutputFormat::Yaml => output::print_yaml(&subgraph),
         OutputFormat::Text => {
             println!(
                 "{} node(s), {} edge(s) within {} hop(s) of {}:",

@@ -28,11 +28,19 @@ pub fn federation_list(workspace: &Arc<Mutex<Workspace>>, _arguments: &JsonArgs)
 pub fn federation_add(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let name = match arg_str(arguments, "name") {
         Some(n) => n,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("name argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "name argument required".into(),
+            ))
+        }
     };
     let path = match arg_str(arguments, "path") {
         Some(p) => p,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("path argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "path argument required".into(),
+            ))
+        }
     };
 
     let mut ws = match BrainMapMcp::lock_workspace(workspace) {
@@ -52,10 +60,17 @@ pub fn federation_add(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -
     }))
 }
 
-pub fn federation_remove(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
+pub fn federation_remove(
+    workspace: &Arc<Mutex<Workspace>>,
+    arguments: &JsonArgs,
+) -> CallToolResult {
     let name = match arg_str(arguments, "name") {
         Some(n) => n,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("name argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "name argument required".into(),
+            ))
+        }
     };
 
     let mut ws = match BrainMapMcp::lock_workspace(workspace) {

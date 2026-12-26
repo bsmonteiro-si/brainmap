@@ -16,8 +16,14 @@ pub fn status(workspace: &Arc<Mutex<Workspace>>, _arguments: &JsonArgs) -> CallT
     };
     let stats = ws.stats();
     let issues = ws.validate();
-    let error_count = issues.iter().filter(|i| i.severity == Severity::Error).count();
-    let warning_count = issues.iter().filter(|i| i.severity == Severity::Warning).count();
+    let error_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let warning_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Warning)
+        .count();
 
     BrainMapMcp::ok_json(&serde_json::json!({
         "workspace": ws.config.name,
@@ -35,8 +41,14 @@ pub fn validate(workspace: &Arc<Mutex<Workspace>>, _arguments: &JsonArgs) -> Cal
         Err(err_result) => return err_result,
     };
     let issues = ws.validate();
-    let error_count = issues.iter().filter(|i| i.severity == Severity::Error).count();
-    let warning_count = issues.iter().filter(|i| i.severity == Severity::Warning).count();
+    let error_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let warning_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Warning)
+        .count();
 
     let issue_list: Vec<serde_json::Value> = issues
         .iter()
@@ -109,9 +121,10 @@ pub fn export(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallTo
         "dot" => export::export_dot(&ws, subgraph.as_ref()),
         "graphml" => export::export_graphml(&ws, subgraph.as_ref()),
         other => {
-            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(
-                format!("unknown export format: {}", other),
-            ));
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(format!(
+                "unknown export format: {}",
+                other
+            )));
         }
     };
 
@@ -124,11 +137,19 @@ pub fn export(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallTo
 pub fn config_set(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> CallToolResult {
     let key = match arg_str(arguments, "key") {
         Some(k) => k,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("key argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "key argument required".into(),
+            ))
+        }
     };
     let value = match arg_str(arguments, "value") {
         Some(v) => v,
-        None => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument("value argument required".into())),
+        None => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                "value argument required".into(),
+            ))
+        }
     };
 
     let mut ws = match BrainMapMcp::lock_workspace(workspace) {
@@ -138,9 +159,12 @@ pub fn config_set(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Ca
 
     let old_value = match key.as_str() {
         "name" => ws.config.name.clone(),
-        other => return BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(
-            format!("cannot set config key: '{}'", other),
-        )),
+        other => {
+            return BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(format!(
+                "cannot set config key: '{}'",
+                other
+            )))
+        }
     };
 
     ws.config.name = value.clone();
@@ -167,16 +191,24 @@ pub fn config_get(workspace: &Arc<Mutex<Workspace>>, arguments: &JsonArgs) -> Ca
     match key.as_deref() {
         None => BrainMapMcp::ok_json(&ws.config),
         Some("name") => BrainMapMcp::ok_json(&serde_json::json!({ "name": ws.config.name })),
-        Some("version") => BrainMapMcp::ok_json(&serde_json::json!({ "version": ws.config.version })),
-        Some("note_types") => BrainMapMcp::ok_json(&serde_json::json!({ "note_types": ws.config.note_types })),
-        Some("edge_types") => BrainMapMcp::ok_json(&serde_json::json!({ "edge_types": ws.config.edge_types })),
-        Some("federation") => BrainMapMcp::ok_json(&serde_json::json!({ "federation": ws.config.federation })),
+        Some("version") => {
+            BrainMapMcp::ok_json(&serde_json::json!({ "version": ws.config.version }))
+        }
+        Some("note_types") => {
+            BrainMapMcp::ok_json(&serde_json::json!({ "note_types": ws.config.note_types }))
+        }
+        Some("edge_types") => {
+            BrainMapMcp::ok_json(&serde_json::json!({ "edge_types": ws.config.edge_types }))
+        }
+        Some("federation") => {
+            BrainMapMcp::ok_json(&serde_json::json!({ "federation": ws.config.federation }))
+        }
         Some("ignore_dirs") => BrainMapMcp::ok_json(
             &serde_json::json!({ "ignore_dirs": ws.config.dir_ignore().names() }),
         ),
-        Some("unignore_dirs") => BrainMapMcp::ok_json(
-            &serde_json::json!({ "unignore_dirs": ws.config.unignore_dirs }),
-        ),
+        Some("unignore_dirs") => {
+            BrainMapMcp::ok_json(&serde_json::json!({ "unignore_dirs": ws.config.unignore_dirs }))
+        }
         Some(other) => BrainMapMcp::err_result(&brainmap_core::BrainMapError::ConfigError(
             format!("unknown config key: {}", other),
         )),

@@ -32,9 +32,7 @@ pub fn print_json_error(err: &BrainMapError) {
         BrainMapError::HasBacklinks { backlinks, .. } => {
             let links: Vec<serde_json::Value> = backlinks
                 .iter()
-                .map(|(source, rel)| {
-                    serde_json::json!({ "source": source, "rel": rel })
-                })
+                .map(|(source, rel)| serde_json::json!({ "source": source, "rel": rel }))
                 .collect();
             Some(serde_json::Value::Array(links))
         }
@@ -67,7 +65,10 @@ pub fn print_yaml<T: Serialize>(data: &T) {
         data: Some(data),
         error: None::<ErrorPayload>,
     };
-    println!("{}", serde_yaml::to_string(&response).unwrap_or_else(|e| format!("error: {e}")));
+    println!(
+        "{}",
+        serde_yaml::to_string(&response).unwrap_or_else(|e| format!("error: {e}"))
+    );
 }
 
 pub fn print_yaml_error(err: &BrainMapError) {
@@ -75,9 +76,7 @@ pub fn print_yaml_error(err: &BrainMapError) {
         BrainMapError::HasBacklinks { backlinks, .. } => {
             let links: Vec<serde_json::Value> = backlinks
                 .iter()
-                .map(|(source, rel)| {
-                    serde_json::json!({ "source": source, "rel": rel })
-                })
+                .map(|(source, rel)| serde_json::json!({ "source": source, "rel": rel }))
                 .collect();
             Some(serde_json::Value::Array(links))
         }
@@ -93,5 +92,8 @@ pub fn print_yaml_error(err: &BrainMapError) {
             data: extra_data,
         }),
     };
-    eprintln!("{}", serde_yaml::to_string(&response).unwrap_or_else(|e| format!("error: {e}")));
+    eprintln!(
+        "{}",
+        serde_yaml::to_string(&response).unwrap_or_else(|e| format!("error: {e}"))
+    );
 }

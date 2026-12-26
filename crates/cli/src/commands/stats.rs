@@ -12,7 +12,7 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
 
     match format {
         OutputFormat::Json => output::print_json(&stats),
-                OutputFormat::Yaml => output::print_yaml(&stats),
+        OutputFormat::Yaml => output::print_yaml(&stats),
         OutputFormat::Text => {
             println!("Nodes: {}", stats.node_count);
             println!("Edges: {}", stats.edge_count);

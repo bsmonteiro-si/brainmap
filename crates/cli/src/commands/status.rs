@@ -22,8 +22,14 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
     let stats = ws.stats();
     let issues = ws.validate();
 
-    let error_count = issues.iter().filter(|i| i.severity == Severity::Error).count();
-    let warning_count = issues.iter().filter(|i| i.severity == Severity::Warning).count();
+    let error_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let warning_count = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Warning)
+        .count();
 
     let status = StatusOutput {
         workspace: ws.config.name.clone(),
@@ -36,12 +42,18 @@ pub fn execute(workspace_path: &Path, format: &OutputFormat) -> Result<()> {
 
     match format {
         OutputFormat::Json => output::print_json(&status),
-                OutputFormat::Yaml => output::print_yaml(&status),
+        OutputFormat::Yaml => output::print_yaml(&status),
         OutputFormat::Text => {
             println!("Workspace: {}", status.workspace);
-            println!("Nodes: {}  Edges: {}  Orphans: {}", status.node_count, status.edge_count, status.orphan_count);
+            println!(
+                "Nodes: {}  Edges: {}  Orphans: {}",
+                status.node_count, status.edge_count, status.orphan_count
+            );
             if error_count > 0 || warning_count > 0 {
-                println!("Issues: {} error(s), {} warning(s)", error_count, warning_count);
+                println!(
+                    "Issues: {} error(s), {} warning(s)",
+                    error_count, warning_count
+                );
             } else {
                 println!("No issues.");
             }

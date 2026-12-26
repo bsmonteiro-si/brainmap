@@ -341,6 +341,7 @@ impl Workspace {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn create_note(
         &mut self,
         rel_path: &str,
@@ -497,6 +498,7 @@ impl Workspace {
             .ok_or_else(|| BrainMapError::FileNotFound(rel_path.to_string()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_note(
         &mut self,
         rel_path: &str,
@@ -1470,9 +1472,7 @@ impl Workspace {
         }
 
         let filter: Option<Vec<String>> = rel_filter.map(|r| vec![r.to_string()]);
-        Ok(self
-            .graph
-            .subgraph(&center_rp, depth, filter.as_ref().map(|v| v.as_slice())))
+        Ok(self.graph.subgraph(&center_rp, depth, filter.as_deref()))
     }
 
     /// Return all graph nodes (notes + folder nodes).
@@ -1678,7 +1678,7 @@ fn scan_md_files(root: &Path, ignore: &DirIgnore) -> Vec<PathBuf> {
         };
 
         let path = entry.path();
-        if !path.extension().map_or(false, |ext| ext == "md") {
+        if path.extension().is_none_or(|ext| ext != "md") {
             continue;
         }
         if path.components().any(|c| c.as_os_str() == BRAINMAP_DIR) {
@@ -2079,7 +2079,7 @@ Body.
         let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
-            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .filter(|p| p.extension().is_some_and(|e| e == "md"))
             .collect();
         assert_eq!(
             md_only.len(),
@@ -2099,7 +2099,7 @@ Body.
         let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
-            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .filter(|p| p.extension().is_some_and(|e| e == "md"))
             .collect();
         assert_eq!(
             md_only.len(),
@@ -2128,7 +2128,7 @@ Body.
         let entries = scan_md_files(dir.path(), &default_ignore());
         let md_only: Vec<_> = entries
             .iter()
-            .filter(|p| p.extension().map_or(false, |e| e == "md"))
+            .filter(|p| p.extension().is_some_and(|e| e == "md"))
             .collect();
         // Expect exactly one — the canonical foo.md.
         assert_eq!(

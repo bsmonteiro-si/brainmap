@@ -51,11 +51,17 @@ fn test_list_resources_includes_graph_and_config() {
 
     let result = mcp.list_resources_sync().unwrap();
 
-    let graph = result.resources.iter().find(|r| r.uri == "brainmap://graph");
+    let graph = result
+        .resources
+        .iter()
+        .find(|r| r.uri == "brainmap://graph");
     assert!(graph.is_some(), "graph resource not found");
     assert_eq!(graph.unwrap().name, "Full Graph");
 
-    let config = result.resources.iter().find(|r| r.uri == "brainmap://config");
+    let config = result
+        .resources
+        .iter()
+        .find(|r| r.uri == "brainmap://config");
     assert!(config.is_some(), "config resource not found");
     assert_eq!(config.unwrap().name, "Workspace Configuration");
 }
@@ -115,7 +121,11 @@ fn test_read_resource_node_returns_note_json() {
 
     assert_eq!(result.contents.len(), 1);
     match &result.contents[0] {
-        ResourceContents::TextResourceContents { uri, mime_type, text } => {
+        ResourceContents::TextResourceContents {
+            uri,
+            mime_type,
+            text,
+        } => {
             assert_eq!(uri, "brainmap://nodes/Concepts/Causal Inference.md");
             assert_eq!(mime_type.as_deref(), Some("application/json"));
             let parsed: serde_json::Value = serde_json::from_str(text).unwrap();
@@ -146,13 +156,21 @@ fn test_read_resource_graph_returns_full_graph() {
 
     assert_eq!(result.contents.len(), 1);
     match &result.contents[0] {
-        ResourceContents::TextResourceContents { uri, mime_type, text } => {
+        ResourceContents::TextResourceContents {
+            uri,
+            mime_type,
+            text,
+        } => {
             assert_eq!(uri, "brainmap://graph");
             assert_eq!(mime_type.as_deref(), Some("application/json"));
             let parsed: serde_json::Value = serde_json::from_str(text).unwrap();
             let nodes = parsed["nodes"].as_array().unwrap();
             let edges = parsed["edges"].as_array().unwrap();
-            assert!(nodes.len() >= 30, "expected >= 30 nodes, got {}", nodes.len());
+            assert!(
+                nodes.len() >= 30,
+                "expected >= 30 nodes, got {}",
+                nodes.len()
+            );
             assert!(!edges.is_empty(), "expected at least one edge");
         }
         _ => panic!("expected text resource contents"),
@@ -170,7 +188,11 @@ fn test_read_resource_config_returns_workspace_config() {
 
     assert_eq!(result.contents.len(), 1);
     match &result.contents[0] {
-        ResourceContents::TextResourceContents { uri, mime_type, text } => {
+        ResourceContents::TextResourceContents {
+            uri,
+            mime_type,
+            text,
+        } => {
             assert_eq!(uri, "brainmap://config");
             assert_eq!(mime_type.as_deref(), Some("application/json"));
             let parsed: serde_json::Value = serde_json::from_str(text).unwrap();

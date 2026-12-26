@@ -43,16 +43,26 @@ fn brainmap() -> Command {
 
 fn run_json(workspace: &Path, args: &[&str]) -> Value {
     let mut cmd = brainmap();
-    cmd.arg("--workspace").arg(workspace).arg("--format").arg("json");
+    cmd.arg("--workspace")
+        .arg(workspace)
+        .arg("--format")
+        .arg("json");
     for arg in args {
         cmd.arg(arg);
     }
     let output = cmd.output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    let combined = if stdout.trim().is_empty() { &stderr } else { &stdout };
+    let combined = if stdout.trim().is_empty() {
+        &stderr
+    } else {
+        &stdout
+    };
     serde_json::from_str(combined).unwrap_or_else(|_| {
-        panic!("Failed to parse JSON.\nstdout: {}\nstderr: {}", stdout, stderr)
+        panic!(
+            "Failed to parse JSON.\nstdout: {}\nstderr: {}",
+            stdout, stderr
+        )
     })
 }
 
@@ -63,7 +73,10 @@ fn test_node_read_returns_note() {
     let dir = TempDir::new().unwrap();
     copy_seed(dir.path());
 
-    let result = run_json(dir.path(), &["node", "read", "Concepts/Causal Inference.md"]);
+    let result = run_json(
+        dir.path(),
+        &["node", "read", "Concepts/Causal Inference.md"],
+    );
     assert_eq!(result["success"], true);
     assert_eq!(result["data"]["frontmatter"]["title"], "Causal Inference");
     assert_eq!(result["data"]["frontmatter"]["type"], "concept");
@@ -116,12 +129,19 @@ fn test_node_create_and_read_round_trip() {
     let create = run_json(
         dir.path(),
         &[
-            "node", "create", "Concepts/TestNote.md",
-            "--title", "Test Note",
-            "--type", "concept",
-            "--tags", "test,integration",
-            "--status", "draft",
-            "--content", "This is test content.",
+            "node",
+            "create",
+            "Concepts/TestNote.md",
+            "--title",
+            "Test Note",
+            "--type",
+            "concept",
+            "--tags",
+            "test,integration",
+            "--status",
+            "draft",
+            "--content",
+            "This is test content.",
         ],
     );
     assert_eq!(create["success"], true);
@@ -144,7 +164,13 @@ fn test_node_create_duplicate_returns_error() {
 
     let result = run_json(
         dir.path(),
-        &["node", "create", "Concepts/Causal Inference.md", "--title", "Dup"],
+        &[
+            "node",
+            "create",
+            "Concepts/Causal Inference.md",
+            "--title",
+            "Dup",
+        ],
     );
     assert_eq!(result["success"], false);
     assert_eq!(result["error"]["code"], "DUPLICATE_PATH");
@@ -160,18 +186,26 @@ fn test_node_update_changes_fields() {
     run_json(
         dir.path(),
         &[
-            "node", "create", "Concepts/Updatable.md",
-            "--title", "Original",
-            "--type", "concept",
+            "node",
+            "create",
+            "Concepts/Updatable.md",
+            "--title",
+            "Original",
+            "--type",
+            "concept",
         ],
     );
 
     let update = run_json(
         dir.path(),
         &[
-            "node", "update", "Concepts/Updatable.md",
-            "--title", "Changed Title",
-            "--tags", "new-tag",
+            "node",
+            "update",
+            "Concepts/Updatable.md",
+            "--title",
+            "Changed Title",
+            "--tags",
+            "new-tag",
         ],
     );
     assert_eq!(update["success"], true);
@@ -194,7 +228,10 @@ fn test_node_delete_force() {
         &["node", "create", "Concepts/ToDelete.md", "--title", "Temp"],
     );
 
-    let delete = run_json(dir.path(), &["node", "delete", "Concepts/ToDelete.md", "--force"]);
+    let delete = run_json(
+        dir.path(),
+        &["node", "delete", "Concepts/ToDelete.md", "--force"],
+    );
     assert_eq!(delete["success"], true);
 
     let read = run_json(dir.path(), &["node", "read", "Concepts/ToDelete.md"]);
@@ -213,7 +250,7 @@ fn test_node_delete_with_backlinks_blocked() {
     );
     assert_eq!(result["success"], false);
     assert_eq!(result["error"]["code"], "HAS_BACKLINKS");
-    assert!(result["error"]["data"].as_array().unwrap().len() > 0);
+    assert!(!result["error"]["data"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -223,12 +260,20 @@ fn test_node_delete_dry_run() {
 
     let result = run_json(
         dir.path(),
-        &["node", "delete", "Concepts/Causal Inference.md", "--dry-run"],
+        &[
+            "node",
+            "delete",
+            "Concepts/Causal Inference.md",
+            "--dry-run",
+        ],
     );
     assert_eq!(result["success"], true);
-    assert!(result["data"]["backlinks"].as_array().unwrap().len() > 0);
+    assert!(!result["data"]["backlinks"].as_array().unwrap().is_empty());
 
-    let still_exists = run_json(dir.path(), &["node", "read", "Concepts/Causal Inference.md"]);
+    let still_exists = run_json(
+        dir.path(),
+        &["node", "read", "Concepts/Causal Inference.md"],
+    );
     assert_eq!(still_exists["success"], true);
 }
 
@@ -267,15 +312,24 @@ fn test_link_create_and_list_round_trip() {
 
     run_json(
         dir.path(),
-        &["node", "create", "Concepts/LinkTest.md", "--title", "Link Test"],
+        &[
+            "node",
+            "create",
+            "Concepts/LinkTest.md",
+            "--title",
+            "Link Test",
+        ],
     );
 
     let create = run_json(
         dir.path(),
         &[
-            "link", "create",
-            "Concepts/LinkTest.md", "Concepts/Causal Inference.md",
-            "--rel", "related-to",
+            "link",
+            "create",
+            "Concepts/LinkTest.md",
+            "Concepts/Causal Inference.md",
+            "--rel",
+            "related-to",
         ],
     );
     assert_eq!(create["success"], true);
@@ -287,9 +341,9 @@ fn test_link_create_and_list_round_trip() {
     assert_eq!(list["success"], true);
 
     let links = list["data"]["links"].as_array().unwrap();
-    assert!(links.iter().any(|l| {
-        l["target"] == "Concepts/Causal Inference.md" && l["rel"] == "related-to"
-    }));
+    assert!(links
+        .iter()
+        .any(|l| { l["target"] == "Concepts/Causal Inference.md" && l["rel"] == "related-to" }));
 }
 
 // -- Neighbors --
@@ -305,7 +359,7 @@ fn test_neighbors_returns_subgraph() {
     );
     assert_eq!(result["success"], true);
     assert!(result["data"]["nodes"].as_array().unwrap().len() > 1);
-    assert!(result["data"]["edges"].as_array().unwrap().len() > 0);
+    assert!(!result["data"]["edges"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -316,9 +370,12 @@ fn test_neighbors_with_rel_filter() {
     let result = run_json(
         dir.path(),
         &[
-            "neighbors", "Concepts/Causal Inference.md",
-            "--depth", "1",
-            "--rel", "contains",
+            "neighbors",
+            "Concepts/Causal Inference.md",
+            "--depth",
+            "1",
+            "--rel",
+            "contains",
         ],
     );
     assert_eq!(result["success"], true);
@@ -375,7 +432,11 @@ fn test_path_finds_route() {
 
     let result = run_json(
         dir.path(),
-        &["path", "Concepts/Causal Inference.md", "People/Judea Pearl.md"],
+        &[
+            "path",
+            "Concepts/Causal Inference.md",
+            "People/Judea Pearl.md",
+        ],
     );
     assert_eq!(result["success"], true);
     assert_eq!(result["data"]["found"], true);
@@ -389,7 +450,11 @@ fn test_path_not_found() {
 
     let result = run_json(
         dir.path(),
-        &["path", "Concepts/Granger Causality.md", "People/Judea Pearl.md"],
+        &[
+            "path",
+            "Concepts/Granger Causality.md",
+            "People/Judea Pearl.md",
+        ],
     );
     assert_eq!(result["success"], true);
     assert_eq!(result["data"]["found"], false);
@@ -418,8 +483,11 @@ fn test_export_dot_format() {
     copy_seed(dir.path());
 
     brainmap()
-        .arg("--workspace").arg(dir.path())
-        .arg("export").arg("--export-format").arg("dot")
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("export")
+        .arg("--export-format")
+        .arg("dot")
         .assert()
         .success()
         .stdout(predicate::str::contains("digraph"));
@@ -431,8 +499,11 @@ fn test_export_graphml_format() {
     copy_seed(dir.path());
 
     brainmap()
-        .arg("--workspace").arg(dir.path())
-        .arg("export").arg("--export-format").arg("graphml")
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("export")
+        .arg("--export-format")
+        .arg("graphml")
         .assert()
         .success()
         .stdout(predicate::str::contains("<graphml"));
@@ -518,23 +589,49 @@ fn test_link_delete() {
     // Create node + link, then delete the link
     run_json(
         dir.path(),
-        &["node", "create", "Concepts/DelLinkTest.md", "--title", "Del Link Test"],
+        &[
+            "node",
+            "create",
+            "Concepts/DelLinkTest.md",
+            "--title",
+            "Del Link Test",
+        ],
     );
     run_json(
         dir.path(),
-        &["link", "create", "Concepts/DelLinkTest.md", "Concepts/Causal Inference.md", "--rel", "related-to"],
+        &[
+            "link",
+            "create",
+            "Concepts/DelLinkTest.md",
+            "Concepts/Causal Inference.md",
+            "--rel",
+            "related-to",
+        ],
     );
 
     let delete = run_json(
         dir.path(),
-        &["link", "delete", "Concepts/DelLinkTest.md", "Concepts/Causal Inference.md", "--rel", "related-to"],
+        &[
+            "link",
+            "delete",
+            "Concepts/DelLinkTest.md",
+            "Concepts/Causal Inference.md",
+            "--rel",
+            "related-to",
+        ],
     );
     assert_eq!(delete["success"], true);
 
     // Verify link is gone
     let list = run_json(
         dir.path(),
-        &["link", "list", "Concepts/DelLinkTest.md", "--direction", "out"],
+        &[
+            "link",
+            "list",
+            "Concepts/DelLinkTest.md",
+            "--direction",
+            "out",
+        ],
     );
     assert_eq!(list["data"]["total"], 0);
 }
@@ -548,7 +645,13 @@ fn test_node_move() {
 
     run_json(
         dir.path(),
-        &["node", "create", "Concepts/Movable.md", "--title", "Movable"],
+        &[
+            "node",
+            "create",
+            "Concepts/Movable.md",
+            "--title",
+            "Movable",
+        ],
     );
 
     let mv = run_json(
@@ -573,8 +676,12 @@ fn test_text_output_works() {
     copy_seed(dir.path());
 
     brainmap()
-        .arg("--workspace").arg(dir.path())
-        .arg("node").arg("list").arg("--type").arg("question")
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("node")
+        .arg("list")
+        .arg("--type")
+        .arg("question")
         .assert()
         .success()
         .stdout(predicate::str::contains("[question]"));
@@ -584,16 +691,26 @@ fn test_text_output_works() {
 
 fn run_yaml(workspace: &Path, args: &[&str]) -> serde_yaml::Value {
     let mut cmd = brainmap();
-    cmd.arg("--workspace").arg(workspace).arg("--format").arg("yaml");
+    cmd.arg("--workspace")
+        .arg(workspace)
+        .arg("--format")
+        .arg("yaml");
     for arg in args {
         cmd.arg(arg);
     }
     let output = cmd.output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    let combined = if stdout.trim().is_empty() { &stderr } else { &stdout };
+    let combined = if stdout.trim().is_empty() {
+        &stderr
+    } else {
+        &stdout
+    };
     serde_yaml::from_str(combined).unwrap_or_else(|e| {
-        panic!("Failed to parse YAML: {}\nstdout: {}\nstderr: {}", e, stdout, stderr)
+        panic!(
+            "Failed to parse YAML: {}\nstdout: {}\nstderr: {}",
+            e, stdout, stderr
+        )
     })
 }
 
@@ -613,7 +730,10 @@ fn test_yaml_output_node_read() {
     let dir = TempDir::new().unwrap();
     copy_seed(dir.path());
 
-    let result = run_yaml(dir.path(), &["node", "read", "Concepts/Causal Inference.md"]);
+    let result = run_yaml(
+        dir.path(),
+        &["node", "read", "Concepts/Causal Inference.md"],
+    );
     assert_eq!(result["success"], serde_yaml::Value::Bool(true));
     assert_eq!(
         result["data"]["frontmatter"]["title"],

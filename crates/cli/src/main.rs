@@ -179,15 +179,12 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
 
     let is_serve = matches!(cli.command, Commands::Serve);
-    let workspace_path = cli
-        .workspace
-        .clone()
-        .unwrap_or_else(|| {
-            std::env::current_dir().unwrap_or_else(|e| {
-                eprintln!("error: cannot determine current directory: {}", e);
-                std::process::exit(1);
-            })
-        });
+    let workspace_path = cli.workspace.clone().unwrap_or_else(|| {
+        std::env::current_dir().unwrap_or_else(|e| {
+            eprintln!("error: cannot determine current directory: {}", e);
+            std::process::exit(1);
+        })
+    });
 
     let log_config = if is_serve {
         LogConfig {
@@ -270,9 +267,12 @@ fn main() -> ExitCode {
             &cli.format,
         ),
         Commands::Reindex => commands::reindex::execute(&workspace_path, &cli.format),
-        Commands::Config { key, value } => {
-            commands::config::execute(key.as_deref(), value.as_deref(), &workspace_path, &cli.format)
-        }
+        Commands::Config { key, value } => commands::config::execute(
+            key.as_deref(),
+            value.as_deref(),
+            &workspace_path,
+            &cli.format,
+        ),
         Commands::Federation(cmd) => {
             commands::federation::execute(cmd, &workspace_path, &cli.format)
         }

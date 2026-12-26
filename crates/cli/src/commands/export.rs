@@ -37,7 +37,8 @@ pub fn execute(
         OutputFormat::Json => {
             // For JSON export, parse the content so it nests properly instead of double-escaping
             let content_value: serde_json::Value = if export_format == "json" {
-                serde_json::from_str(&exported).unwrap_or(serde_json::Value::String(exported.clone()))
+                serde_json::from_str(&exported)
+                    .unwrap_or(serde_json::Value::String(exported.clone()))
             } else {
                 serde_json::Value::String(exported.clone())
             };
@@ -49,7 +50,8 @@ pub fn execute(
         OutputFormat::Yaml => {
             // For JSON export, parse the content so it nests properly instead of double-escaping
             let content_value: serde_json::Value = if export_format == "json" {
-                serde_json::from_str(&exported).unwrap_or(serde_json::Value::String(exported.clone()))
+                serde_json::from_str(&exported)
+                    .unwrap_or(serde_json::Value::String(exported.clone()))
             } else {
                 serde_json::Value::String(exported.clone())
             };

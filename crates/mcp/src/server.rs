@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
 use brainmap_core::workspace::Workspace;
-use tracing::{info, warn};
 use rmcp::model::{
     CallToolResult, Content, Implementation, ListResourcesResult, ListToolsResult,
     PaginatedRequestParam, RawResource, ReadResourceRequestParam, ReadResourceResult,
@@ -10,6 +9,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::Error as McpError;
 use rmcp::ServerHandler;
+use tracing::{info, warn};
 
 use crate::tools;
 
@@ -39,13 +39,17 @@ impl BrainMapMcp {
     pub fn lock_workspace(
         workspace: &Arc<Mutex<Workspace>>,
     ) -> Result<std::sync::MutexGuard<'_, Workspace>, CallToolResult> {
-        Ok(workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+        Ok(workspace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 
     fn lock_workspace_mcp(
         workspace: &Arc<Mutex<Workspace>>,
     ) -> Result<std::sync::MutexGuard<'_, Workspace>, McpError> {
-        Ok(workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+        Ok(workspace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 
     pub fn ok_json<T: serde::Serialize>(data: &T) -> CallToolResult {
@@ -126,9 +130,9 @@ impl BrainMapMcp {
         {
             Some(ops) => ops.clone(),
             None => {
-                return BrainMapMcp::err_result(
-                    &brainmap_core::BrainMapError::InvalidArgument("operations argument required".into()),
-                );
+                return BrainMapMcp::err_result(&brainmap_core::BrainMapError::InvalidArgument(
+                    "operations argument required".into(),
+                ));
             }
         };
 
@@ -175,13 +179,17 @@ impl BrainMapMcp {
             let result = self.dispatch_tool(tool_name, &input_map);
             let is_error = result.is_error.unwrap_or(false);
 
-            let content_text = result.content.first().and_then(|c| {
-                if let rmcp::model::RawContent::Text(t) = &c.raw {
-                    serde_json::from_str::<serde_json::Value>(&t.text).ok()
-                } else {
-                    None
-                }
-            }).unwrap_or(serde_json::Value::Null);
+            let content_text = result
+                .content
+                .first()
+                .and_then(|c| {
+                    if let rmcp::model::RawContent::Text(t) = &c.raw {
+                        serde_json::from_str::<serde_json::Value>(&t.text).ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(serde_json::Value::Null);
 
             if is_error {
                 failed += 1;
@@ -239,12 +247,11 @@ impl BrainMapMcp {
 
     pub fn read_node_resource(&self, path: &str) -> Result<ReadResourceResult, McpError> {
         let ws = Self::lock_workspace_mcp(&self.workspace)?;
-        let note = ws.read_note(path).map_err(|e| {
-            McpError::resource_not_found(format!("note not found: {}", e), None)
-        })?;
-        let json = serde_json::to_string_pretty(&note).map_err(|e| {
-            McpError::internal_error(format!("serialization error: {}", e), None)
-        })?;
+        let note = ws
+            .read_note(path)
+            .map_err(|e| McpError::resource_not_found(format!("note not found: {}", e), None))?;
+        let json = serde_json::to_string_pretty(&note)
+            .map_err(|e| McpError::internal_error(format!("serialization error: {}", e), None))?;
         let uri = format!("{}{}", NODES_URI_PREFIX, path);
         Ok(ReadResourceResult {
             contents: vec![ResourceContents::TextResourceContents {
@@ -257,9 +264,8 @@ impl BrainMapMcp {
 
     pub fn read_graph_resource(&self) -> Result<ReadResourceResult, McpError> {
         let ws = Self::lock_workspace_mcp(&self.workspace)?;
-        let json = brainmap_core::export::export_json(&ws, None).map_err(|e| {
-            McpError::internal_error(format!("export error: {}", e), None)
-        })?;
+        let json = brainmap_core::export::export_json(&ws, None)
+            .map_err(|e| McpError::internal_error(format!("export error: {}", e), None))?;
         Ok(ReadResourceResult {
             contents: vec![ResourceContents::TextResourceContents {
                 uri: GRAPH_URI.to_string(),
@@ -271,9 +277,8 @@ impl BrainMapMcp {
 
     pub fn read_config_resource(&self) -> Result<ReadResourceResult, McpError> {
         let ws = Self::lock_workspace_mcp(&self.workspace)?;
-        let json = serde_json::to_string_pretty(&ws.config).map_err(|e| {
-            McpError::internal_error(format!("serialization error: {}", e), None)
-        })?;
+        let json = serde_json::to_string_pretty(&ws.config)
+            .map_err(|e| McpError::internal_error(format!("serialization error: {}", e), None))?;
         Ok(ReadResourceResult {
             contents: vec![ResourceContents::TextResourceContents {
                 uri: CONFIG_URI.to_string(),
@@ -307,7 +312,10 @@ impl BrainMapMcp {
         }
         .no_annotation();
 
-        let ws = self.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let ws = self
+            .workspace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut node_resources: Vec<rmcp::model::Resource> = ws
             .notes
             .iter()
