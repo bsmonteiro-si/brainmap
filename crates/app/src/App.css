@@ -597,11 +597,14 @@ body {
 .tab-item--dragging {
   opacity: 0.4;
 }
+.tab-item--drop-after {
+  --tab-drop-edge: -2px;
+}
 .tab-item--drop-target {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset var(--tab-drop-edge, 2px) 0 0 var(--accent);
 }
 .tab-item--active.tab-item--drop-target {
-  box-shadow: inset 2px 0 0 var(--accent), inset 0 -3px 0 var(--accent);
+  box-shadow: inset var(--tab-drop-edge, 2px) 0 0 var(--accent), inset 0 -3px 0 var(--accent);
 }
 
 /* ── Custom file-type tab accents ────────────────────────────── */
@@ -641,14 +644,14 @@ body {
   background: rgba(39, 174, 96, 0.10);
 }
 
-.tab-item--canvas.tab-item--drop-target { box-shadow: inset 2px 0 0 #10b981; }
-.tab-item--canvas.tab-item--active.tab-item--drop-target { box-shadow: inset 2px 0 0 #10b981, inset 0 -3px 0 #10b981; }
-.tab-item--excalidraw.tab-item--drop-target { box-shadow: inset 2px 0 0 #6965db; }
-.tab-item--excalidraw.tab-item--active.tab-item--drop-target { box-shadow: inset 2px 0 0 #6965db, inset 0 -3px 0 #6965db; }
-.tab-item--pdf.tab-item--drop-target { box-shadow: inset 2px 0 0 #e74c3c; }
-.tab-item--pdf.tab-item--active.tab-item--drop-target { box-shadow: inset 2px 0 0 #e74c3c, inset 0 -3px 0 #e74c3c; }
-.tab-item--csv.tab-item--drop-target { box-shadow: inset 2px 0 0 #27ae60; }
-.tab-item--csv.tab-item--active.tab-item--drop-target { box-shadow: inset 2px 0 0 #27ae60, inset 0 -3px 0 #27ae60; }
+.tab-item--canvas.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #10b981; }
+.tab-item--canvas.tab-item--active.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #10b981, inset 0 -3px 0 #10b981; }
+.tab-item--excalidraw.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #6965db; }
+.tab-item--excalidraw.tab-item--active.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #6965db, inset 0 -3px 0 #6965db; }
+.tab-item--pdf.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #e74c3c; }
+.tab-item--pdf.tab-item--active.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #e74c3c, inset 0 -3px 0 #e74c3c; }
+.tab-item--csv.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #27ae60; }
+.tab-item--csv.tab-item--active.tab-item--drop-target { box-shadow: inset var(--tab-drop-edge, 2px) 0 0 #27ae60, inset 0 -3px 0 #27ae60; }
 
 /* ── Extension badges ───────────────────────────────────────── */
 .tab-ext-badge {

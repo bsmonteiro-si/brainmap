@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Fixes: Reordering Tabs
+
+- Dragging a tab reorders the tabs again. Before, the app took the drag for a file coming from Finder and showed the import overlay. A line marks where the tab will land, on the right side of the target when moving right; dropping in the empty part of the bar moves the tab to the end, and Escape cancels.
+- The import overlay no longer appears for drags that carry no files, such as selected text.
+- How it works: `docs/06-architecture.md` § Tauri WebView Constraints.
+
 ## Fixes: Mermaid Height Setting and the Quality Gate
 
 - Fixed: changing Settings › Formatting › Mermaid diagrams › Max height now resizes the diagrams already on screen. Before, only diagrams rendered afterwards used the new height.

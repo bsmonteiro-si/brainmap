@@ -59,6 +59,8 @@ export function useExternalDragDrop() {
         switch (event.payload.type) {
           case "enter": {
             const paths = (event.payload as { paths?: string[] }).paths ?? [];
+            // Text, a link or an image dragged inside the app, not a file.
+            if (paths.length === 0) break;
             setExternalDragOver(true);
             setDragFileCount(paths.length);
             log.debug("import::drag", "drag enter", { count: paths.length });

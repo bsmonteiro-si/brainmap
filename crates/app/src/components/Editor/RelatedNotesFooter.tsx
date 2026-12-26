@@ -56,12 +56,11 @@ export function RelatedNotesFooter() {
   }, [contentHeight]);
 
   // Persist height after drag ends (contentHeight changes during drag)
-  const persistTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
-    clearTimeout(persistTimeoutRef.current);
-    persistTimeoutRef.current = setTimeout(() => {
+    const timeout = setTimeout(() => {
       localStorage.setItem(STORAGE_KEY, String(contentHeight));
     }, 300);
+    return () => clearTimeout(timeout);
   }, [contentHeight]);
 
   // Invalidate tooltip cache when graph data changes (e.g. after frontmatter

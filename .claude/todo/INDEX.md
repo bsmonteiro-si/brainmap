@@ -23,6 +23,7 @@
 - [File tree: lazy per-directory listing](file-tree-lazy-directory-listing.md) — tree is built from a flat list of every path (39,853 on the dissertation workspace); load children on expand instead (files, perf)
 - [Workspace open reads every `.md` in full](workspace-open-reads-every-md.md) — 3,945 files read to find 311 notes; first open after reboot takes 89 to 270 s on a OneDrive folder; read errors become FILE_NOT_FOUND (core, perf)
 - [Workspace open walks the tree three times](workspace-open-walks-tree-three-times.md) — files, symlinks and watcher map each walk; list commands hold the slot lock while walking (tauri, perf)
+- [Canvas file drawer uses HTML5 drag](canvas-file-drawer-uses-html5-drag.md) — Tauri intercepts native drags, so dropping a file on the canvas should fail on macOS (canvas, bug, not tried in the app)
 - [Canvas file node scans `workspaceFiles` in a selector](canvas-file-node-workspacefiles-selector.md) — `includes` over the whole list per file node on every store update (canvas, perf)
 - [Watcher hidden-path rule](watcher-hidden-path-rule.md) — `"/."` tested on the absolute path kills events for workspaces under a dot-directory; dot-dirs are listed but never watched (tauri, bug, decision)
 - [`.md` change bursts are per file](md-change-bursts-are-per-file.md): one lock and one event per changed note; batch like plain files (tauri, perf)

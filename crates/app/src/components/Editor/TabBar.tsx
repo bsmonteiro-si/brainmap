@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useTabStore } from "../../stores/tabStore";
 import { closeTabAndNavigateNext, closeAllTabsWithSave, closeTabsToRightWithSave } from "../../stores/tabActions";
@@ -99,6 +99,79 @@ function TabContextMenu({
 /** A double-click this soon after a close is ignored (TabBar.test.tsx waits past it). */
 const DOUBLE_CLICK_AFTER_CLOSE_MS = 500;
 
+/** How far the pointer moves before a press on a tab becomes a drag. */
+const DRAG_THRESHOLD_PX = 4;
+
+interface TabDrag {
+  tabId: string;
+  /** The tab whose place the dragged one takes on release. */
+  targetId: string | null;
+  x: number;
+  y: number;
+}
+
+/** The tab a drag would drop on with the pointer over `el`: the tab under it,
+ * or the last one when the pointer is in the bar's empty space. */
+function dropTargetAt(el: EventTarget | null, draggedId: string): string | null {
+  if (!(el instanceof Element) || !el.closest(".tab-bar")) return null;
+  const { tabs } = useTabStore.getState();
+  const id = el.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId ?? tabs[tabs.length - 1]?.id;
+  return id && id !== draggedId ? id : null;
+}
+
+/**
+ * Tab reordering with mouse events. HTML5 drag and drop does not work here:
+ * with `dragDropEnabled`, Tauri takes every native drag in the window for a file
+ * drop from outside.
+ */
+function useTabDrag() {
+  const [drag, setDrag] = useState<TabDrag | null>(null);
+  const endRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => endRef.current?.(), []);
+
+  const startDrag = (e: React.MouseEvent, tabId: string) => {
+    if (e.button !== 0 || e.ctrlKey || (e.target as HTMLElement).closest(".tab-close")) return;
+    endRef.current?.();
+    const { clientX: startX, clientY: startY } = e;
+    let current: TabDrag | null = null;
+
+    const onMove = (ev: MouseEvent) => {
+      if (ev.buttons === 0) return end(); // released outside the window
+      if (!current && Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD_PX) return;
+      ev.preventDefault();
+      document.body.classList.add("dragging-active");
+      current = { tabId, targetId: dropTargetAt(ev.target, tabId), x: ev.clientX, y: ev.clientY };
+      setDrag(current);
+    };
+    const onUp = () => {
+      if (current?.targetId) useTabStore.getState().reorderTab(tabId, current.targetId);
+      end();
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (!current || ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end();
+    };
+    const end = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", end);
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.body.classList.remove("dragging-active");
+      endRef.current = null;
+      setDrag(null);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", end);
+    window.addEventListener("keydown", onKeyDown, true);
+    endRef.current = end;
+  };
+
+  return { drag, startDrag };
+}
+
 export function TabBar() {
   const tabs = useTabStore((s) => s.tabs);
   const activeTabId = useTabStore((s) => s.activeTabId);
@@ -106,8 +179,7 @@ export function TabBar() {
 
   const [ctxMenu, setCtxMenu] = useState<TabContextMenuState | null>(null);
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
-  const [dragTabId, setDragTabId] = useState<string | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const { drag, startDrag } = useTabDrag();
   /** When a tab was last closed; a double-click right after belongs to that close. */
   const lastCloseAt = useRef(0);
 
@@ -202,39 +274,12 @@ export function TabBar() {
     }
   };
 
-  const handleDragStart = (e: React.DragEvent, tabId: string) => {
-    setDragTabId(tabId);
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", tabId);
-  };
-
-  const handleDragOver = (e: React.DragEvent, tabId: string) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragTabId && tabId !== dragTabId) {
-      setDropTargetId(tabId);
-    }
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    if (!(e.currentTarget as Node).contains(e.relatedTarget as Node)) {
-      setDropTargetId(null);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent, tabId: string) => {
-    e.preventDefault();
-    if (dragTabId && dragTabId !== tabId) {
-      useTabStore.getState().reorderTab(dragTabId, tabId);
-    }
-    setDragTabId(null);
-    setDropTargetId(null);
-  };
-
-  const handleDragEnd = () => {
-    setDragTabId(null);
-    setDropTargetId(null);
-  };
+  const draggedTab = drag && tabs.find((t) => t.id === drag.tabId);
+  const dropIndex = tabs.findIndex((t) => t.id === drag?.targetId);
+  // The dragged tab takes the target's place, so moving right it lands after it.
+  const dropsAfter = draggedTab ? tabs.indexOf(draggedTab) < dropIndex : false;
+  const dropClass = ` tab-item--drop-target${dropsAfter ? " tab-item--drop-after" : ""}`;
+  const zoom = parseFloat(document.documentElement.style.zoom || "1");
 
   const handleNewTab = () => {
     useEditorStore.getState().openUntitledTab();
@@ -242,22 +287,18 @@ export function TabBar() {
 
   return (
     <div className="tab-bar" role="tablist">
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <div
           key={tab.id}
+          data-tab-id={tab.id}
           role="tab"
           aria-selected={tab.id === activeTabId}
-          className={`tab-item${tab.id === activeTabId ? " tab-item--active" : ""}${dragTabId === tab.id ? " tab-item--dragging" : ""}${dropTargetId === tab.id ? " tab-item--drop-target" : ""}${tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "csv" ? ` tab-item--${tab.kind}` : ""}`}
-          draggable
+          className={`tab-item${tab.id === activeTabId ? " tab-item--active" : ""}${draggedTab === tab ? " tab-item--dragging" : ""}${index === dropIndex ? dropClass : ""}${tab.kind === "canvas" || tab.kind === "excalidraw" || tab.kind === "pdf" || tab.kind === "csv" ? ` tab-item--${tab.kind}` : ""}`}
+          onMouseDown={(e) => startDrag(e, tab.id)}
           onClick={() => handleActivate(tab.id)}
           onDoubleClick={handleDoubleClick}
           onAuxClick={(e) => handleAuxClick(e, tab.id)}
           onContextMenu={(e) => handleContextMenu(e, tab.id)}
-          onDragStart={(e) => handleDragStart(e, tab.id)}
-          onDragOver={(e) => handleDragOver(e, tab.id)}
-          onDragLeave={handleDragLeave}
-          onDrop={(e) => handleDrop(e, tab.id)}
-          onDragEnd={handleDragEnd}
           title={tab.kind === "untitled" ? tab.title : tab.path}
         >
           <NoteTypeIcon noteType={tab.kind === "untitled" ? undefined : (tab.noteType ?? undefined)} fileName={tab.kind === "untitled" ? undefined : tab.path?.split("/").pop()} size={14} />
@@ -285,6 +326,15 @@ export function TabBar() {
       >
         +
       </button>
+      {drag && draggedTab && createPortal(
+        <div
+          className="drag-ghost"
+          style={{ position: "fixed", left: (drag.x + 12) / zoom, top: (drag.y - 8) / zoom, pointerEvents: "none", zIndex: 9999 }}
+        >
+          {draggedTab.title}
+        </div>,
+        document.body
+      )}
       {ctxMenu && (
         <TabContextMenu
           state={ctxMenu}

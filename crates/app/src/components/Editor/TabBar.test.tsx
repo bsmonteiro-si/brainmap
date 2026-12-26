@@ -74,3 +74,67 @@ describe("TabBar double-click", () => {
     expect(useUIStore.getState().focusMode).toBe(true);
   });
 });
+
+describe("TabBar reordering", () => {
+  const order = () => useTabStore.getState().tabs.map((t) => t.title);
+  const tab = (name: RegExp) => screen.getByRole("tab", { name });
+  const START = { button: 0, clientX: 10, clientY: 10 };
+  const FAR = { buttons: 1, clientX: 200, clientY: 10 };
+
+  beforeEach(() => {
+    useTabStore.getState().openTab("boards/c.canvas", "canvas", "c.canvas", null);
+    render(<TabBar />);
+  });
+
+  it("moves a tab to the right, to the place of the tab it is dropped on", () => {
+    fireEvent.mouseDown(tab(/^a/), START);
+    fireEvent.mouseMove(tab(/^b/), FAR);
+    fireEvent.mouseUp(tab(/^b/));
+    expect(order()).toEqual(["b.canvas", "a.canvas", "c.canvas"]);
+  });
+
+  it("moves a tab to the left", () => {
+    fireEvent.mouseDown(tab(/^c/), START);
+    fireEvent.mouseMove(tab(/^a/), FAR);
+    fireEvent.mouseUp(tab(/^a/));
+    expect(order()).toEqual(["c.canvas", "a.canvas", "b.canvas"]);
+  });
+
+  it("moves a tab to the end when dropped in the empty part of the bar", () => {
+    fireEvent.mouseDown(tab(/^a/), START);
+    fireEvent.mouseMove(screen.getByRole("tablist"), FAR);
+    fireEvent.mouseUp(screen.getByRole("tablist"));
+    expect(order()).toEqual(["b.canvas", "c.canvas", "a.canvas"]);
+  });
+
+  it.each([
+    ["the pointer barely moves", () => fireEvent.mouseMove(tab(/^b/), { buttons: 1, clientX: 12, clientY: 10 })],
+    ["Escape is pressed", () => { fireEvent.mouseMove(tab(/^b/), FAR); fireEvent.keyDown(document.body, { key: "Escape" }); }],
+    ["the pointer leaves the bar", () => { fireEvent.mouseMove(tab(/^b/), FAR); fireEvent.mouseMove(document.body, FAR); }],
+    ["the button was released outside the window", () => { fireEvent.mouseMove(tab(/^b/), FAR); fireEvent.mouseMove(tab(/^b/), { ...FAR, buttons: 0 }); }],
+  ])("keeps the order when %s", (_, gesture) => {
+    fireEvent.mouseDown(tab(/^a/), START);
+    gesture();
+    fireEvent.mouseUp(tab(/^b/));
+    expect(order()).toEqual(["a.canvas", "b.canvas", "c.canvas"]);
+  });
+
+  it("shows the title next to the pointer only while dragging", () => {
+    fireEvent.mouseDown(tab(/^a/), START);
+    fireEvent.mouseMove(tab(/^b/), FAR);
+    expect(screen.getByText("a.canvas")).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByText("a.canvas")).toBeNull();
+  });
+
+  it("does not start a drag from the close button", () => {
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Close a.canvas" }), START);
+    fireEvent.mouseMove(tab(/^b/), FAR);
+    fireEvent.mouseUp(tab(/^b/));
+    expect(order()).toEqual(["a.canvas", "b.canvas", "c.canvas"]);
+  });
+
+  it("does not use native drag, which Tauri treats as a file drop", () => {
+    for (const el of screen.getAllByRole("tab")) expect(el.getAttribute("draggable")).toBeNull();
+  });
+});

@@ -390,6 +390,7 @@ These constraints apply to all frontend code running in the Tauri WebView, not j
 | `__TAURI_INTERNALS__` not `__TAURI__` (v2) | `undefined` errors when calling IPC | Tauri v2 exposes `window.__TAURI_INTERNALS__.invoke()`, not the v1 `window.__TAURI__` |
 | `TAURI_CONFIG` env var not supported (v2) | Config overrides silently ignored | Use `--config` CLI flag: `npx tauri dev --config '{...}'` |
 | Global `document.documentElement.style.zoom` breaks coordinate math | `getBoundingClientRect()` returns zoomed coords but mouse events don't | Drag-drop: `physicalPos / (dpr * zoom)`; Canvas: counter-zoom container; Context menus: multiply by `uiZoom` |
+| HTML5 drag and drop does not work inside the app (`dragDropEnabled: true`) | Tauri takes every native drag for a file drop: the import overlay shows and `dragover`/`drop` never reach the DOM | Drag with `mousedown`/`mousemove`/`mouseup` on `window`, never `draggable`. See `useTabDrag` in `TabBar.tsx` and the DnD handlers in `FileTreePanel.tsx` |
 | Stale async results after navigation | Previous tab's fetch resolves and overwrites current tab's state | Guard all async callbacks: check current path/note still matches before applying `set()` |
 | localStorage can be cleared by OS cache management | UI preferences (panel sizes, viewports, theme) reset unexpectedly | Acceptable for non-critical prefs; do not store authoritative data in localStorage |
 

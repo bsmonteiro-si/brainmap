@@ -146,6 +146,17 @@ describe("useExternalDragDrop", () => {
     expect(result.current.externalDragOver).toBe(true);
   });
 
+  it("ignores a drag that carries no files", async () => {
+    const { result } = renderHook(() => useExternalDragDrop());
+    await vi.waitFor(() => expect(capturedHandler).not.toBeNull());
+
+    act(() => {
+      capturedHandler!({ payload: { type: "enter", paths: [], position: { x: 0, y: 0 } } });
+    });
+
+    expect(result.current.externalDragOver).toBe(false);
+  });
+
   it("exposes file count on enter event", async () => {
     const { result } = renderHook(() => useExternalDragDrop());
     await vi.waitFor(() => expect(capturedHandler).not.toBeNull());
