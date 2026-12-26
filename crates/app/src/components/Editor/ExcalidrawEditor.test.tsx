@@ -26,25 +26,6 @@ vi.mock("../../utils/logger", () => ({
   log: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
 }));
 
-// Valid excalidraw JSON
-const VALID_DRAWING = JSON.stringify({
-  type: "excalidraw",
-  version: 2,
-  source: "brainmap",
-  elements: [{ id: "rect1", type: "rectangle" }],
-  appState: { viewBackgroundColor: "#fff" },
-  files: {},
-});
-
-const EMPTY_DRAWING = JSON.stringify({
-  type: "excalidraw",
-  version: 2,
-  source: "brainmap",
-  elements: [],
-  appState: {},
-  files: {},
-});
-
 describe("ExcalidrawEditor", () => {
   beforeEach(() => {
     vi.useFakeTimers();

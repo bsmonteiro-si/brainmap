@@ -286,14 +286,12 @@ export function clearMermaidCache(): void {
  * mermaid SVG elements in the editor DOM when the setting changes.
  */
 const mermaidSettingsPlugin = ViewPlugin.define((view) => {
-  const unsub = useUIStore.subscribe(
-    (s) => s.mermaidMaxHeight,
-    (maxHeight) => {
-      view.dom.querySelectorAll<SVGElement>(".cm-mermaid-widget svg").forEach((svg) => {
-        svg.style.maxHeight = `${maxHeight}px`;
-      });
-    },
-  );
+  const unsub = useUIStore.subscribe(({ mermaidMaxHeight }, prev) => {
+    if (mermaidMaxHeight === prev.mermaidMaxHeight) return;
+    view.dom.querySelectorAll<SVGElement>(".cm-mermaid-widget svg").forEach((svg) => {
+      svg.style.maxHeight = `${mermaidMaxHeight}px`;
+    });
+  });
   return { destroy: unsub };
 });
 

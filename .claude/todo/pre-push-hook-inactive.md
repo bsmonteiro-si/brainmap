@@ -10,6 +10,6 @@ Either run `git config core.hooksPath .githooks` so the push gate is real, or de
 
 ## Notes
 
-- `check.sh` cannot pass today regardless: see `tsc-errors-break-check-and-build.md`. Activating `pre-push` before fixing that would block every push.
+- `check.sh` passes since 2026-12-26 and takes about two minutes, so it no longer blocks activating `pre-push`.
 - A relative `core.hooksPath` resolves against each worktree root, so agent worktrees under `.claude/worktrees/` would run the same hooks. `check.sh` in a worktree without `node_modules` fails at the frontend steps.
 - The app install hooks (`post-commit`, `post-merge`) are wired through symlinks in `.git/hooks`, which is why they work with the current setting. If `core.hooksPath` moves to `.githooks`, those two symlinks become redundant and can be deleted.

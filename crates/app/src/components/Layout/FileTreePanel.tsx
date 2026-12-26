@@ -1458,7 +1458,7 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
   }, []);
 
   const executeMoveItem = useCallback(async (oldPath: string, targetFolder: string, isFolder: boolean) => {
-    const newPath = computeNewPath(oldPath, targetFolder, isFolder);
+    const newPath = computeNewPath(oldPath, targetFolder);
     if (newPath === oldPath) return;
 
     let success: boolean;
@@ -1485,7 +1485,7 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
 
       // For folder moves, migrate the folder's own key and descendant keys
       if (isFolder) {
-        const actualNewPath = computeNewPath(oldPath, targetFolder, true);
+        const actualNewPath = computeNewPath(oldPath, targetFolder);
         const oldPrefix = oldPath + "/";
         const newPrefix = actualNewPath + "/";
         const updates: Record<string, string[]> = {};

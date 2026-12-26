@@ -11,7 +11,7 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { getAPI } from "../../api/bridge";
 import type { NodeSummary } from "../../api/types";
 import type { GraphLayout } from "../../stores/uiStore";
-import { graphStylesheet, buildGraphStylesheet, getNodeColor, getNodeShape } from "./graphStyles";
+import { buildGraphStylesheet, getNodeColor, getNodeShape } from "./graphStyles";
 import { getNodeIconSvg, getNodeIconSvgWhite } from "./graphIcons";
 
 import { filterGraphByFocus } from "./graphFocusFilter";

@@ -3,7 +3,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { LayoutDashboard, Plus, ChevronDown } from "lucide-react";
 import { useUIStore } from "../../stores/uiStore";
 import { useGraphStore } from "../../stores/graphStore";
-import { CanvasEditorInner, CanvasPanelModeContext } from "../Editor/CanvasEditor";
+import { CanvasEditorInner } from "../Editor/CanvasEditor";
 
 export function CanvasPanel() {
   const activeCanvasPath = useUIStore((s) => s.activeCanvasPath);
@@ -104,11 +104,9 @@ export function CanvasPanel() {
       </div>
       <div className="canvas-panel-body" onMouseDownCapture={showPicker ? closePicker : undefined}>
         {activeCanvasPath ? (
-          <CanvasPanelModeContext.Provider value={true}>
-            <ReactFlowProvider key={activeCanvasPath}>
-              <CanvasEditorInner path={activeCanvasPath} />
-            </ReactFlowProvider>
-          </CanvasPanelModeContext.Provider>
+          <ReactFlowProvider key={activeCanvasPath}>
+            <CanvasEditorInner path={activeCanvasPath} />
+          </ReactFlowProvider>
         ) : (
           <div className="canvas-panel-empty">
             <LayoutDashboard size={40} style={{ opacity: 0.2 }} />

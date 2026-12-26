@@ -6,4 +6,4 @@ Observed 2026-12-14. `crates/app/src-tauri` is excluded from the Cargo workspace
 
 ## Proposal
 
-Replace the "Tauri crate: check" step with `cargo test` (which includes the check), and add fmt and clippy for that crate once its clippy findings are fixed. Related: `check-sh-fails-at-fmt-and-clippy.md`, `tsc-errors-break-check-and-build.md`.
+Replace the "Tauri crate: check" step with `cargo test` (which includes the check), and add fmt and clippy for that crate once its clippy findings are fixed.

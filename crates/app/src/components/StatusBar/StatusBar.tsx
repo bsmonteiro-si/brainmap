@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { ChevronDown, Plus, FolderPlus, X, RefreshCw, Diamond, Settings } from "lucide-react";
+import { ChevronDown, Plus, FolderPlus, X, RefreshCw, Settings } from "lucide-react";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useSegmentStore } from "../../stores/segmentStore";

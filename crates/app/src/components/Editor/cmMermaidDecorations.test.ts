@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { within } from "@testing-library/react";
 import { Text } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { useUIStore } from "../../stores/uiStore";
 import { scanFencedBlocks } from "./cmMarkdownDecorations";
-import { MermaidWidget, svgCache } from "./cmMermaidDecorations";
+import { MermaidWidget, mermaidDecorations, svgCache } from "./cmMermaidDecorations";
 
 function doc(s: string): Text {
   return Text.of(s.split("\n"));
@@ -145,5 +148,27 @@ describe("MermaidWidget", () => {
 describe("svgCache", () => {
   it("is a Map", () => {
     expect(svgCache).toBeInstanceOf(Map);
+  });
+});
+
+describe("max height setting", () => {
+  it("resizes the diagrams already rendered when it changes", () => {
+    const source = "graph TD";
+    svgCache.set(source, { svg: '<svg role="img"></svg>' });
+    const view = new EditorView({
+      doc: `Intro\n\n\`\`\`mermaid\n${source}\n\`\`\`\n`,
+      extensions: [mermaidDecorations(false)],
+      parent: document.body,
+    });
+    const initial = useUIStore.getState().mermaidMaxHeight;
+    try {
+      const svg = within(view.dom).getByRole("img");
+      useUIStore.getState().setMermaidMaxHeight(initial + 50);
+      expect(svg.style.maxHeight).toBe(`${initial + 50}px`);
+    } finally {
+      view.destroy();
+      svgCache.delete(source);
+      useUIStore.getState().setMermaidMaxHeight(initial);
+    }
   });
 });

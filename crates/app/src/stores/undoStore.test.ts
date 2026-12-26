@@ -61,7 +61,7 @@ const sampleNote = {
   modified: "2026-01-01",
   source: null,
   summary: null,
-  links: [{ target: "Concepts/Other.md", rel: "related-to" }],
+  links: [{ target: "Concepts/Other.md", rel: "related-to", annotation: null }],
   extra: {},
   body: "# Test\nSome body",
 };
@@ -230,7 +230,7 @@ describe("undo create-folder", () => {
 
 describe("undo delete-folder", () => {
   it("restores folder and all notes in two passes (notes first, links second)", async () => {
-    const note1 = { ...sampleNote, path: "Dir/A.md", title: "A", links: [{ target: "Dir/B.md", rel: "causes" }] };
+    const note1 = { ...sampleNote, path: "Dir/A.md", title: "A", links: [{ target: "Dir/B.md", rel: "causes", annotation: null }] };
     const note2 = { ...sampleNote, path: "Dir/B.md", title: "B", links: [] };
     mockApi.createNote.mockImplementation((p: { path: string }) => Promise.resolve(p.path));
 
@@ -368,8 +368,8 @@ describe("partial link restoration", () => {
     const noteWithLinks = {
       ...sampleNote,
       links: [
-        { target: "Concepts/Good.md", rel: "related-to" },
-        { target: "Concepts/Bad.md", rel: "causes" },
+        { target: "Concepts/Good.md", rel: "related-to", annotation: null },
+        { target: "Concepts/Bad.md", rel: "causes", annotation: null },
       ],
     };
     mockApi.createNote.mockResolvedValue("Concepts/Test.md");

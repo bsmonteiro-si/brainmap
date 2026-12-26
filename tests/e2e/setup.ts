@@ -90,7 +90,13 @@ export async function setup(): Promise<void> {
   }
 
   // 5. Spawn cargo tauri dev
+  // Without this policy macOS suspends the page in bursts while its window is
+  // covered or the screen is locked, and a 1.5 s timer such as the auto-save
+  // debounce takes up to 12 s. The override replaces the whole windows array.
+  const { app } = JSON.parse(fs.readFileSync(path.join(APP_CWD, "src-tauri", "tauri.conf.json"), "utf-8"));
+  const windows = app.windows.map((window: object) => ({ ...window, backgroundThrottling: "disabled" }));
   const tauriConfigOverride = JSON.stringify({
+    app: { windows },
     build: {
       devUrl: `http://localhost:${VITE_PORT}`,
       beforeDevCommand: `vite --port ${VITE_PORT}`,

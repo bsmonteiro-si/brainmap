@@ -38,7 +38,7 @@ export interface MockNote {
   modified: string;
   source: string | null;
   summary: string | null;
-  links: { target: string; rel: string; annotation?: string }[];
+  links: { target: string; rel: string; annotation: string | null }[];
   extra: Record<string, unknown>;
   body: string;
 }
@@ -78,7 +78,7 @@ export class MockState {
         links: (fm.links ?? []).map((l) => ({
           target: l.target,
           rel: l.type,
-          annotation: l.annotation,
+          annotation: l.annotation ?? null,
         })),
         extra,
         body: raw.body,
@@ -102,6 +102,7 @@ export class MockState {
       note_type: n.note_type,
       tags: n.tags.length > 0 ? n.tags : null,
       modified: n.modified,
+      summary: n.summary,
     }));
   }
 
@@ -134,7 +135,7 @@ export class MockState {
     const resultNodes: NodeDto[] = Array.from(visited)
       .map((p) => this.notes.get(p))
       .filter((n): n is MockNote => n !== undefined)
-      .map((n) => ({ path: n.path, title: n.title, note_type: n.note_type, tags: n.tags.length > 0 ? n.tags : null, modified: n.modified }));
+      .map((n) => ({ path: n.path, title: n.title, note_type: n.note_type, tags: n.tags.length > 0 ? n.tags : null, modified: n.modified, summary: n.summary }));
 
     return { nodes: resultNodes, edges: resultEdges };
   }

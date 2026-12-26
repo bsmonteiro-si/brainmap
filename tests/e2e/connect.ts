@@ -23,7 +23,42 @@ export async function getClient(): Promise<E2EClient> {
   }
 
   const socketPath = fs.readFileSync(socketPathFile, "utf-8").trim();
-  sharedClient = new E2EClient(socketPath);
-  await sharedClient.connect();
-  return sharedClient;
+  const client = new E2EClient(socketPath);
+  await client.connect();
+  await keepFramesRunning(client);
+  sharedClient = client;
+  return client;
+}
+
+/**
+ * WebKit stops requestAnimationFrame while another window covers the app, and
+ * CodeMirror applies scroll positions and measures in a frame. Fall back to a
+ * timer when a frame does not come, so specs do not depend on what is on screen.
+ */
+async function keepFramesRunning(client: E2EClient): Promise<void> {
+  await client.executeJs(`
+    (function() {
+      if (window.__e2eFrames) return 'ALREADY';
+      window.__e2eFrames = true;
+      var requestFrame = window.requestAnimationFrame.bind(window);
+      var cancelFrame = window.cancelAnimationFrame.bind(window);
+      var timers = new Map();
+      window.requestAnimationFrame = function(callback) {
+        var id = requestFrame(run);
+        timers.set(id, setTimeout(function() { cancelFrame(id); run(performance.now()); }, 100));
+        function run(time) {
+          clearTimeout(timers.get(id));
+          timers.delete(id);
+          callback(time);
+        }
+        return id;
+      };
+      window.cancelAnimationFrame = function(id) {
+        clearTimeout(timers.get(id));
+        timers.delete(id);
+        cancelFrame(id);
+      };
+      return 'INSTALLED';
+    })()
+  `);
 }

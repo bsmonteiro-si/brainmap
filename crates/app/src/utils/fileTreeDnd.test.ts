@@ -11,31 +11,31 @@ import {
 
 describe("computeNewPath", () => {
   it("moves a note to a folder", () => {
-    expect(computeNewPath("A/Note.md", "B", false)).toBe("B/Note.md");
+    expect(computeNewPath("A/Note.md", "B")).toBe("B/Note.md");
   });
 
   it("moves a note to root", () => {
-    expect(computeNewPath("A/Note.md", "", false)).toBe("Note.md");
+    expect(computeNewPath("A/Note.md", "")).toBe("Note.md");
   });
 
   it("moves a root-level note to a folder", () => {
-    expect(computeNewPath("Note.md", "B", false)).toBe("B/Note.md");
+    expect(computeNewPath("Note.md", "B")).toBe("B/Note.md");
   });
 
   it("moves a folder to another folder", () => {
-    expect(computeNewPath("A/Sub", "B", true)).toBe("B/Sub");
+    expect(computeNewPath("A/Sub", "B")).toBe("B/Sub");
   });
 
   it("moves a folder to root", () => {
-    expect(computeNewPath("A/Sub", "", true)).toBe("Sub");
+    expect(computeNewPath("A/Sub", "")).toBe("Sub");
   });
 
   it("moves a deeply nested note to root", () => {
-    expect(computeNewPath("A/B/C/Note.md", "", false)).toBe("Note.md");
+    expect(computeNewPath("A/B/C/Note.md", "")).toBe("Note.md");
   });
 
   it("moves a note to a deeply nested folder", () => {
-    expect(computeNewPath("Note.md", "A/B/C", false)).toBe("A/B/C/Note.md");
+    expect(computeNewPath("Note.md", "A/B/C")).toBe("A/B/C/Note.md");
   });
 });
 

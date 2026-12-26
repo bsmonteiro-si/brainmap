@@ -8,7 +8,7 @@ Deterministic end-to-end tests that run against a real BrainMap Tauri app instan
 vitest (Node.js) ──Unix socket──> tauri-plugin-mcp (in Tauri app) ──> real WebView + real Rust backend
 ```
 
-The test runner sends JSON commands (`execute_js`, `take_screenshot`, `wait_for`) over the socket and asserts results. The app window is fully visible during test runs.
+The test runner sends JSON commands (`execute_js`, `take_screenshot`, `wait_for`) over the socket and asserts results. The app window opens on screen during test runs, but it can be covered (see § Gotchas).
 
 ### File layout
 
@@ -82,6 +82,24 @@ Response: {"success":true,"data":{"result":"...","type":"string"},"error":null,"
 Available commands: `execute_js`, `take_screenshot`, `wait_for`, `get_page_state`, `get_app_info`, `get_dom`, `get_page_map`, `click`, `type_text`.
 
 ## Gotchas
+
+### Screenshots are skipped while the screen is locked
+
+macOS refuses to capture a window while the screen is locked, and the plugin fails with `Attempted to create a NULL object`. `takeScreenshot()` then logs a warning and returns `null`. Do not assert on its result; any other failure is thrown.
+
+### A covered window or a locked screen slows the page down
+
+The page becomes `hidden`, and three things change:
+
+- `requestAnimationFrame` callbacks do not run. CodeMirror applies scroll positions and measures in a frame, so a `scrollIntoView` would stay pending. `getClient()` in `connect.ts` installs a timer fallback; code that connects without it does not get one.
+- macOS suspends the page in bursts, and a 1.5 s timer took up to 12 s. `setup.ts` starts the app with `backgroundThrottling: "disabled"`, which keeps it at about 2 s (macOS 14 or later). The isolated app (`scripts/e2e-app.sh`) does not set it.
+- Page timers still run at most once per second. Wait from Node with `client.waitForSelector()`, `client.waitForText()` or a polling loop, never with a timer inside the page.
+
+Other work WebKit suspends in a hidden page, such as `ResizeObserver` callbacks, may still not run.
+
+### Specs run in a different order each time
+
+vitest starts with the files that failed or took longest in the last run, and all specs share one app. A spec that uses the file tree starts from `waitForTreeLoaded()`, which shows the Files tab; any other spec opens the panel it needs. Do not rely on what an earlier spec left open.
 
 ### tauri-mcp bridge server disappears after reboot
 

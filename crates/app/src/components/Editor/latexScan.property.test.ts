@@ -103,22 +103,12 @@ describe("scanLatex, properties", () => {
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
+  // An unbounded search makes a line with many unclosed \\verb quadratic. The
+  // bound is checked by what it finds: timings are too noisy under a full run.
   it("searches the delimiter of \\verb within a bounded window of the line", () => {
-    // One line, each \\verb with a delimiter that never comes again: a search
-    // to the end of the line makes the scan quadratic.
-    const input = (count: number) =>
-      Array.from({ length: count }, (_, i) => `\\verb${String.fromCharCode(0x1000 + i)}x `).join("");
-    const time = (count: number) => {
-      const text = input(count);
-      const started = performance.now();
-      scanLatex(text);
-      return performance.now() - started;
-    };
-    time(2_000);
+    const verb = (length: number) => scanLatex(`\\verb!${"x".repeat(length)}!`).opaque;
 
-    const small = Math.max(time(10_000), 1);
-    const large = time(40_000);
-
-    expect(large / small).toBeLessThan(10);
+    expect(verb(100)).toEqual([{ from: 6, to: 106 }]);
+    expect(verb(5_000)).toEqual([]);
   });
 });

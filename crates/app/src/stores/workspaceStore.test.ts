@@ -23,7 +23,7 @@ describe("refreshSegment", () => {
     // Reset stores to a known state
     useWorkspaceStore.setState({
       info: { name: "Test", root: "/test", node_count: 5, edge_count: 3 },
-      stats: { node_count: 5, edge_count: 3, tag_count: 1, type_counts: {} },
+      stats: { node_count: 5, edge_count: 3, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 },
       isLoading: false,
       error: null,
       switchInProgress: false,

@@ -222,7 +222,7 @@ describe("store reset sequence", () => {
   it("closeWorkspace resets all stores to initial state", async () => {
     // Set up workspace with loaded state
     const wsInfo = { name: "test", root: "/test", node_count: 5, edge_count: 3 };
-    const wsStats = { node_count: 5, edge_count: 3, type_counts: {} };
+    const wsStats = { node_count: 5, edge_count: 3, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 };
 
     useWorkspaceStore.setState({
       info: wsInfo,
@@ -250,7 +250,7 @@ describe("store reset sequence", () => {
     useGraphStore.getState().applyEvent({
       type: "node-created",
       path: "Test/Note.md",
-      node: { path: "Test/Note.md", title: "Test Note", note_type: "concept", tags: null },
+      node: { path: "Test/Note.md", title: "Test Note", note_type: "concept", tags: null, modified: null, summary: null },
     });
 
     // Verify stores have state

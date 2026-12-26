@@ -79,7 +79,6 @@ export function findPreviousSiblingIndex(
   lineNumber: number,
   targetDepth: number,
 ): number {
-  const targetIndent = INDENT.repeat(targetDepth);
   const targetKind = kindForDepth(targetDepth);
 
   for (let i = lineNumber - 1; i >= 1; i--) {

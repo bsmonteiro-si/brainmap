@@ -152,7 +152,7 @@ export class MockBridge implements BrainMapAPI {
     eventBus.emit({
       type: "node-created",
       path: params.path,
-      node: { path: params.path, title: params.title, note_type: params.note_type, tags: params.tags ?? null, modified: null },
+      node: { path: params.path, title: params.title, note_type: params.note_type, tags: params.tags ?? null, modified: null, summary: params.summary ?? null },
     });
     return params.path;
   }
@@ -200,7 +200,7 @@ export class MockBridge implements BrainMapAPI {
     mockState.edges.push(edge);
     const note = mockState.notes.get(source);
     if (note) {
-      note.links.push({ target, rel, annotation });
+      note.links.push({ target, rel, annotation: annotation ?? null });
     }
     eventBus.emit({ type: "edge-created", edge });
   }
@@ -380,12 +380,17 @@ export class MockBridge implements BrainMapAPI {
     return { new_path: newPath, rewritten_paths: [] };
   }
 
+  async convertToNote(path: string, _noteType?: string): Promise<string> {
+    await mockDelay("default");
+    return path;
+  }
+
   async movePlainFile(_oldPath: string, newPath: string): Promise<string> {
     await mockDelay("default");
     return newPath;
   }
 
-  async moveFolder(oldFolder: string, newFolder: string): Promise<{ new_folder: string; moved_notes: [string, string][]; rewritten_paths: string[] }> {
+  async moveFolder(_oldFolder: string, newFolder: string): Promise<{ new_folder: string; moved_notes: [string, string][]; rewritten_paths: string[] }> {
     await mockDelay("default");
     return { new_folder: newFolder, moved_notes: [], rewritten_paths: [] };
   }

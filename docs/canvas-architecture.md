@@ -33,12 +33,9 @@ CanvasEditor (public export, per path key)
         File browser drawer (toggleable right-side panel with DnD)
 
 CanvasPanel (right sidebar)
-  CanvasPanelModeContext.Provider value={true}
-    ReactFlowProvider key={activeCanvasPath}
-      CanvasEditorInner
+  ReactFlowProvider key={activeCanvasPath}
+    CanvasEditorInner
 ```
-
-`CanvasPanelModeContext` (boolean): when `true`, file node clicks open notes in the editor panel instead of navigating away. Used by `CanvasPanel`; defaults to `false` for full-tab canvas.
 
 ## Data Flow
 
@@ -334,7 +331,7 @@ All settings are persisted to `brainmap:uiPrefs` localStorage. Each has a `setCa
 | **Graph store** | `graphStore.ts` | `CanvasFileNode` reads `nodes.get(filePath)` for title/type/tags display |
 | **Settings** | `Settings/sections/CanvasSection.tsx` | All `canvas*` settings exposed in Settings UI, each row registered in `Settings/settingsRegistry.ts` |
 | **Create dialog** | `uiStore.ts` | `createNoteOnCreatedCallback` + `createFileKind: "canvas"` for "Create New Note" flow |
-| **Canvas panel** | `CanvasPanel.tsx` | `activeCanvasPath` + `openCanvasInPanel` in uiStore. Wraps `CanvasEditorInner` with `CanvasPanelModeContext` |
+| **Canvas panel** | `CanvasPanel.tsx` | `activeCanvasPath` + `openCanvasInPanel` in uiStore. Renders `CanvasEditorInner` |
 
 ## Common Tasks Quick Reference
 

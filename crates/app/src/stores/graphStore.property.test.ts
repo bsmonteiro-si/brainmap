@@ -27,6 +27,8 @@ const arbNode: fc.Arbitrary<NodeDto> = fc.record({
   title: fc.string({ minLength: 1, maxLength: 12 }),
   note_type: arbNoteType,
   tags: fc.constant(null),
+  modified: fc.constant(null),
+  summary: fc.constant(null),
 });
 
 const arbEdge: fc.Arbitrary<EdgeDto> = fc.record({

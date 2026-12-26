@@ -91,7 +91,9 @@ export class E2EClient {
 
   /**
    * Take a screenshot. Returns raw result from the plugin (base64 data and/or file path).
-   * Use `outputDir` to save to a specific directory.
+   * Use `outputDir` to save to a specific directory. Screenshots are a record,
+   * not an assertion: macOS refuses them while the screen is locked, and the
+   * result is then null.
    */
   async takeScreenshot(outputDir?: string): Promise<any> {
     const payload: Record<string, any> = {
@@ -100,30 +102,48 @@ export class E2EClient {
       thumbnail: false,
     };
     if (outputDir) payload.output_dir = outputDir;
-    return this.send("take_screenshot", payload);
+    try {
+      return await this.send("take_screenshot", payload);
+    } catch (err) {
+      if (!String(err).includes("Attempted to create a NULL object")) throw err;
+      console.warn(`[e2e] Screenshot skipped: ${err}`);
+      return null;
+    }
   }
 
-  /** Wait for a CSS selector to be visible in the DOM. */
-  async waitForSelector(
-    selector: string,
-    timeoutMs = 10_000,
-  ): Promise<any> {
-    return this.send("wait_for", {
-      window_label: "main",
-      selector,
-      state: "visible",
-      timeout_ms: timeoutMs,
-    });
+  /** Wait for a CSS selector to be visible in the DOM. Throws on timeout. */
+  async waitForSelector(selector: string, timeoutMs = 10_000): Promise<void> {
+    await this.waitForCondition(
+      `selector ${selector}`,
+      `(function() {
+        var el = document.querySelector(${JSON.stringify(selector)});
+        return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      })()`,
+      timeoutMs,
+    );
   }
 
-  /** Wait for text to appear on the page. */
-  async waitForText(text: string, timeoutMs = 10_000): Promise<any> {
-    return this.send("wait_for", {
-      window_label: "main",
-      text,
-      state: "visible",
-      timeout_ms: timeoutMs,
-    });
+  /** Wait for text to appear on the page. Throws on timeout. */
+  async waitForText(text: string, timeoutMs = 10_000): Promise<void> {
+    await this.waitForCondition(
+      `text "${text}"`,
+      `document.body.innerText.includes(${JSON.stringify(text)})`,
+      timeoutMs,
+    );
+  }
+
+  /**
+   * Polls from Node. The plugin's own `wait_for` polls with page timers, which
+   * WebKit throttles while the window is covered, and it reports a timeout as a
+   * successful response.
+   */
+  private async waitForCondition(what: string, expression: string, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    do {
+      if ((await this.executeJs(expression)) === true) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    throw new Error(`Timed out after ${timeoutMs}ms waiting for ${what}`);
   }
 
   /** Query page state (URL, title, scroll, viewport). */

@@ -7,13 +7,13 @@ import {
 import type { NodeProps, EdgeProps, ReactFlowState } from "@xyflow/react";
 import { Trash2, Palette, Paintbrush, PenLine, Shapes, Type, AlignLeft, AlignCenter, AlignRight, AlignJustify, AlignStartVertical, AlignCenterVertical, AlignEndVertical, Spline, Minus, CornerDownRight, ChevronDown, ChevronRight, FileText, FileImage, FileVideo, FileAudio, FileSpreadsheet, FileArchive, Presentation, LayoutDashboard, PenTool, ALargeSmall, FileOutput, ArrowRightLeft, MoveHorizontal } from "lucide-react";
 import * as LucideIcons from "lucide-react";
-import { CANVAS_SHAPES, getShapeDefinition } from "./canvasShapes";
-import type { CanvasShapeId } from "./canvasShapes";
+import type { LucideIcon } from "lucide-react";
+import { CANVAS_SHAPES } from "./canvasShapes";
 import { useGraphStore } from "../../stores/graphStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useTabStore } from "../../stores/tabStore";
 import { useUIStore } from "../../stores/uiStore";
-import { useCanvasPanelMode, useCanvasSave, useCanvasSnapshot, useCanvasPath } from "./CanvasEditor";
+import { useCanvasSave, useCanvasSnapshot, useCanvasPath } from "./CanvasEditor";
 import { extractTitleBody } from "../../utils/extractTitleBody";
 import { getAPI } from "../../api/bridge";
 
@@ -268,7 +268,7 @@ function CanvasNodeToolbar({ id, selected, shape, fontSize, fontFamily, textAlig
             {showShapes && (
               <div className="canvas-shape-picker">
                 {CANVAS_SHAPES.map((s) => {
-                  const Icon = (LucideIcons as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
+                  const Icon = (LucideIcons as unknown as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
                   const active = (shape || "rectangle") === s.id;
                   return (
                     <button
@@ -469,7 +469,7 @@ function Resizer({ id, selected, minWidth = 120, minHeight = 40, autoHeight = fa
 
 // ── File type visual identification ──────────────────────────────────────────
 
-function getFileTypeInfo(filePath: string): { icon: React.ComponentType<{ size?: number; className?: string; style?: React.CSSProperties }>; label: string; color: string } | null {
+function getFileTypeInfo(filePath: string): { icon: LucideIcon; label: string; color: string } | null {
   const ext = filePath.split(".").pop()?.toLowerCase();
   if (!ext) return null;
   switch (ext) {
@@ -498,7 +498,6 @@ function CanvasFileNodeInner({ id, data, selected }: NodeProps) {
   const filePath = d.file ?? "";
   const node = useGraphStore((s) => s.nodes.get(filePath));
   const fileExists = useGraphStore((s) => s.workspaceFiles.includes(filePath));
-  const panelMode = useCanvasPanelMode();
 
 
   const openFile = () => {
@@ -704,7 +703,6 @@ function CanvasTextNodeInner({ id, data, selected }: NodeProps) {
   const d = data as { text?: string; color?: string; bgColor?: string; shape?: string; fontSize?: number; fontFamily?: string; textAlign?: string; textVAlign?: string; cardKind?: string };
   const text = d.text ?? "";
   const borderColor = d.color ?? undefined;
-  const shapeDef = getShapeDefinition(d.shape);
 
   const textStyles: React.CSSProperties = {
     ...(d.fontSize ? { fontSize: d.fontSize } : {}),
@@ -815,7 +813,7 @@ function CanvasTextNodeInner({ id, data, selected }: NodeProps) {
       <CanvasNodeToolbar id={id} selected={selected} shape={d.shape ?? "rectangle"} fontSize={d.fontSize} fontFamily={d.fontFamily} textAlign={d.textAlign} textVAlign={d.textVAlign} onConvertToNote={text.trim() ? handleConvertToNote : undefined} />
       {cardKindMeta && (() => {
         const headerFontSize = Math.round((d.fontSize ?? 13) * 0.75);
-        const BadgeIcon = (LucideIcons as Record<string, React.ComponentType<{ size?: number }>>)[cardKindMeta.icon];
+        const BadgeIcon = (LucideIcons as unknown as Record<string, React.ComponentType<{ size?: number }>>)[cardKindMeta.icon];
         return (
           <div className="canvas-card-kind-header" style={{ color: kindColor, fontSize: headerFontSize }}>
             {BadgeIcon && <BadgeIcon size={headerFontSize} />}

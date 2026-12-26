@@ -4,8 +4,9 @@ export function startParticleAnimation(
   cy: Core,
   canvas: HTMLCanvasElement,
 ): () => void {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return () => {};
+  const context = canvas.getContext("2d");
+  if (!context) return () => {};
+  const ctx: CanvasRenderingContext2D = context;
   let frame: number;
   let running = true;
   let lastW = 0;

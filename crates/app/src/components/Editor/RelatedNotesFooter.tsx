@@ -47,7 +47,6 @@ export function RelatedNotesFooter() {
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
       if (dragRef.current) {
-        const delta = dragRef.current.startY - 0; // just save current
         localStorage.setItem(STORAGE_KEY, String(contentHeight));
       }
       dragRef.current = null;

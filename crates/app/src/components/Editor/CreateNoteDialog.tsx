@@ -4,7 +4,6 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useGraphStore } from "../../stores/graphStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useTabStore } from "../../stores/tabStore";
-import { closeTabAndNavigateNext } from "../../stores/tabActions";
 import { getAPI } from "../../api/bridge";
 import { useUndoStore } from "../../stores/undoStore";
 import { log } from "../../utils/logger";

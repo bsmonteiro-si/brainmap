@@ -914,7 +914,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setViewMode: (mode: "edit" | "preview" | "raw") => {
     const prev = get().viewMode;
-    const { isDirty, _rawDirty, savingInProgress, editedFrontmatter, activeNote } = get();
+    const { isDirty, _rawDirty, savingInProgress, editedFrontmatter } = get();
 
     // Auto-save before switching modes when dirty
     const needsSave = isDirty && !savingInProgress &&

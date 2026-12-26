@@ -49,8 +49,8 @@ vi.mock("../../stores/uiStore", () => ({
 }));
 
 const LINKS: TypedLinkDto[] = [
-  { target: "Concepts/SCM.md", rel: "supports" },
-  { target: "People/Pearl.md", rel: "authored-by" },
+  { target: "Concepts/SCM.md", rel: "supports", annotation: null },
+  { target: "People/Pearl.md", rel: "authored-by", annotation: null },
 ];
 
 describe("LinksEditor", () => {

@@ -18,7 +18,7 @@ import { useTabStore } from "./tabStore";
 import { useUndoStore } from "./undoStore";
 import { useNavigationStore } from "./navigationStore";
 import { useUIStore } from "./uiStore";
-import type { WorkspaceInfo, NodeDto, WorkspaceEvent } from "../api/types";
+import type { WorkspaceInfo, WorkspaceEvent } from "../api/types";
 
 // Mock API bridge
 vi.mock("../api/bridge", () => ({
@@ -35,7 +35,7 @@ const MOCK_INFO: WorkspaceInfo = {
 function setupWorkspaceState() {
   useWorkspaceStore.setState({ info: MOCK_INFO, stats: null, isLoading: false, error: null });
   useGraphStore.setState({
-    nodes: new Map([["A.md", { path: "A.md", title: "A", note_type: "concept", tags: null }]]),
+    nodes: new Map([["A.md", { path: "A.md", title: "A", note_type: "concept", tags: null, modified: null, summary: null }]]),
     edges: [{ source: "A.md", target: "B.md", rel: "related-to", kind: "Explicit" }],
     workspaceFiles: ["A.md", "B.md"],
     workspaceSymlinks: new Set(),
@@ -303,7 +303,7 @@ describe("applyEventToSnapshot", () => {
     const event: WorkspaceEvent = {
       type: "node-created",
       path: "New.md",
-      node: { path: "New.md", title: "New", note_type: "concept", tags: null },
+      node: { path: "New.md", title: "New", note_type: "concept", tags: null, modified: null, summary: null },
     };
     applyEventToSnapshot("seg-bg", event);
 
@@ -317,7 +317,7 @@ describe("applyEventToSnapshot", () => {
     applyEventToSnapshot("nonexistent", {
       type: "node-created",
       path: "X.md",
-      node: { path: "X.md", title: "X", note_type: "concept", tags: null },
+      node: { path: "X.md", title: "X", note_type: "concept", tags: null, modified: null, summary: null },
     });
   });
 
@@ -347,7 +347,7 @@ describe("applyEventToSnapshot", () => {
 
     const event: WorkspaceEvent = {
       type: "topology-changed",
-      added_nodes: [{ path: "C.md", title: "C", note_type: "question", tags: null }],
+      added_nodes: [{ path: "C.md", title: "C", note_type: "question", tags: null, modified: null, summary: null }],
       removed_nodes: ["A.md"],
       added_edges: [],
       removed_edges: [{ source: "A.md", target: "B.md", rel: "related-to", kind: "Explicit" }],

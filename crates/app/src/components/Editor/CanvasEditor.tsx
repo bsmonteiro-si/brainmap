@@ -13,9 +13,10 @@ import {
   useReactFlow,
   ReactFlowProvider,
   SelectionMode,
+  ConnectionMode,
   useNodesInitialized,
 } from "@xyflow/react";
-import type { OnConnect, ColorMode, Viewport, BackgroundVariant, Edge, Connection } from "@xyflow/react";
+import type { OnConnect, ColorMode, Viewport, BackgroundVariant, Node, Edge, Connection } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
 import { getAPI } from "../../api/bridge";
@@ -25,7 +26,7 @@ import { log } from "../../utils/logger";
 import { extractTitleBody } from "../../utils/extractTitleBody";
 import { canvasToFlow, flowToCanvas } from "./canvasTranslation";
 import type { JsonCanvas } from "./canvasTranslation";
-import { StickyNote, FileText, FilePlus, Layers, ChevronDown, ChevronRight, MousePointer2, Hand, Group, Trash2, Copy, Ungroup, PanelRightOpen, Search, GripVertical, Folder, FolderOpen, HelpCircle, Link2, Maximize2, Minimize2 } from "lucide-react";
+import { StickyNote, FileText, FilePlus, Layers, ChevronDown, ChevronRight, MousePointer2, Hand, Group, Trash2, Copy, PanelRightOpen, Search, GripVertical, Folder, FolderOpen, HelpCircle, Link2, Maximize2, Minimize2 } from "lucide-react";
 import * as LucideIcons from "lucide-react";
 import { CANVAS_SHAPES } from "./canvasShapes";
 import { CARD_KIND_META } from "./canvasNodes";
@@ -33,12 +34,6 @@ import { useGraphStore } from "../../stores/graphStore";
 import { buildTree, fuzzyFilterTree } from "../Layout/FileTreePanel";
 import type { TreeNode } from "../Layout/FileTreePanel";
 import { CanvasFileNode, CanvasTextNode, CanvasLinkNode, CanvasGroupNode, CanvasEdge } from "./canvasNodes";
-
-// ── Panel mode context ────────────────────────────────────────────────────────
-// When true, file node clicks open notes in the editor panel (right side)
-// instead of navigating away from the canvas.
-export const CanvasPanelModeContext = createContext(false);
-export function useCanvasPanelMode() { return useContext(CanvasPanelModeContext); }
 
 // ── Save context ──────────────────────────────────────────────────────────────
 // Provides scheduleSave to child node/edge components so programmatic changes
@@ -193,8 +188,8 @@ const savedViewports = loadSavedViewports();
 // ── Inner component ───────────────────────────────────────────────────────────
 
 export function CanvasEditorInner({ path }: { path: string }) {
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [loading, setLoading] = useState(true);
   const reactFlowInstance = useReactFlow();
   const [error, setError] = useState<string | null>(null);
@@ -1048,7 +1043,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
 
   // Pane context menu (right-click on empty canvas)
   const handlePaneContextMenu = useCallback(
-    (event: ReactMouseEvent) => {
+    (event: MouseEvent | ReactMouseEvent) => {
       event.preventDefault();
       const flowPos = reactFlowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY });
       setCtxMenu({ x: event.clientX * uiZoom, y: event.clientY * uiZoom, flowX: flowPos.x, flowY: flowPos.y });
@@ -1393,7 +1388,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
         onEdgesChange={handleEdgesChange}
         onConnect={onConnect}
         onReconnect={handleReconnect}
-        connectionMode="loose"
+        connectionMode={ConnectionMode.Loose}
         onPaneClick={() => { setToolbarPicker(false); setToolbarShapePicker(false); setFileBrowserOpen(false); setLinkInputMode(null); }}
         onPaneContextMenu={handlePaneContextMenu}
         onNodeContextMenu={handleNodeContextMenu}
@@ -1601,7 +1596,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
       {toolbarShapePicker && (
         <div className="canvas-toolbar-shape-picker" onClick={(e) => e.stopPropagation()}>
           {CANVAS_SHAPES.map((s) => {
-            const Icon = (LucideIcons as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
+            const Icon = (LucideIcons as unknown as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
             return (
               <button
                 key={s.id}
@@ -1619,7 +1614,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
           })}
           <div className="canvas-toolbar-shape-separator" />
           {CARD_KIND_META.map((ck) => {
-            const Icon = (LucideIcons as Record<string, React.ComponentType<{ size?: number }>>)[ck.icon];
+            const Icon = (LucideIcons as unknown as Record<string, React.ComponentType<{ size?: number }>>)[ck.icon];
             return (
               <button
                 key={ck.id}
@@ -1745,7 +1740,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
           ) : showCtxShapes ? (
             <div className="canvas-ctx-shape-list">
               {CANVAS_SHAPES.map((s) => {
-                const Icon = (LucideIcons as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
+                const Icon = (LucideIcons as unknown as Record<string, React.ComponentType<{ size?: number }>>)[s.icon];
                 return (
                   <div
                     key={s.id}
@@ -1834,7 +1829,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
                       const { title, body } = extractTitleBody(cardText);
                       if (!title) { closeElemCtxMenu(); return; }
                       const CARD_KIND_MAP: Record<string, string> = { question: "question" };
-                      const noteType = (textData.cardKind && CARD_KIND_MAP[textData.cardKind as string]) || "concept";
+                      const noteType = CARD_KIND_MAP[textData.cardKind as string] ?? "concept";
                       const canvasFolder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
                       const nodeId = clickedNode.id;
                       closeElemCtxMenu();

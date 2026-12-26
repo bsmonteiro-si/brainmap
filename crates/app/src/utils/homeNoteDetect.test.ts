@@ -3,7 +3,7 @@ import { autoDetectHomeNote } from "./homeNoteDetect";
 import type { NodeDto } from "../api/types";
 
 function makeNode(path: string, note_type: string): NodeDto {
-  return { path, title: path, note_type, tags: [] };
+  return { path, title: path, note_type, tags: [], modified: null, summary: null };
 }
 
 describe("autoDetectHomeNote", () => {

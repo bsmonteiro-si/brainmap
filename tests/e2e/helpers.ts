@@ -117,12 +117,18 @@ export async function clickFile(
 }
 
 /**
- * Wait for the file tree to have at least one item rendered.
+ * Show the Files tab and wait for the tree to have at least one item rendered.
+ * An earlier spec may have left another tab open: all specs share one app, and
+ * vitest changes their order from run to run.
  */
 export async function waitForTreeLoaded(
   client: E2EClient,
   timeoutMs = 10_000,
 ): Promise<void> {
+  await executeAsyncJs(client, `
+    const { useUIStore } = await import('/src/stores/uiStore.ts');
+    useUIStore.getState().setActiveLeftTab('files');
+  `);
   await client.waitForSelector("[data-tree-path]", timeoutMs);
 }
 

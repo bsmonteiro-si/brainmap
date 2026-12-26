@@ -72,13 +72,14 @@ Rules:
 import { describe, it, expect, beforeAll } from "vitest";
 import { type E2EClient } from "./client.js";
 import { getClient } from "./connect.js";
-import { sleep } from "./helpers.js";
+import { sleep, waitForTreeLoaded } from "./helpers.js";
 
 describe("My Area", () => {
   let client: E2EClient;
 
   beforeAll(async () => {
     client = await getClient();
+    await waitForTreeLoaded(client);
   });
 
   it("does something specific", async () => {
@@ -93,6 +94,7 @@ describe("My Area", () => {
 
 Rules:
 - **Each test must be self-contained.** Do not depend on prior tests having run. If your test needs a folder expanded, expand it yourself.
+- **Open the panel you need in `beforeAll`.** All specs share one app and run in a varying order. `waitForTreeLoaded()` shows the Files tab; a spec that uses another panel opens it instead.
 - **Wait after interactions.** CSS animations (150ms) and React re-renders need time. Use `await sleep(400)` after clicks that trigger state changes.
 - **Assert end state, not interactions.** Check what the DOM looks like after, not that a click handler was called.
 - Use `getClient()` from `connect.ts` — it returns a shared socket connection.
@@ -173,9 +175,9 @@ This gives you access to the actual React app state. Use it for setup/teardown, 
 | Method | Purpose |
 |--------|---------|
 | `client.executeJs(code)` | Run JS in the WebView, returns coerced result |
-| `client.takeScreenshot(dir?)` | Capture window screenshot |
-| `client.waitForSelector(sel, ms?)` | Wait for CSS selector to be visible |
-| `client.waitForText(text, ms?)` | Wait for text to appear on page |
+| `client.takeScreenshot(dir?)` | Capture window screenshot; returns `null` while the screen is locked, so do not assert on it |
+| `client.waitForSelector(sel, ms?)` | Wait for CSS selector to be visible; throws on timeout |
+| `client.waitForText(text, ms?)` | Wait for text to appear on page; throws on timeout |
 | `client.queryPageState()` | Get URL, title, scroll, viewport |
 | `client.queryAppInfo()` | Get app name, version, OS, windows |
 

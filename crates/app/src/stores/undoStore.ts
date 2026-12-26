@@ -59,8 +59,8 @@ function actionLabel(action: UndoableAction): string {
   }
 }
 
-function showToast(set: (partial: Partial<UndoState>) => void, message: string) {
-  set((prev: UndoState) => ({ toastMessage: message, toastKey: prev.toastKey + 1 }));
+function showToast(set: (update: (prev: UndoState) => Partial<UndoState>) => void, message: string) {
+  set((prev) => ({ toastMessage: message, toastKey: prev.toastKey + 1 }));
 }
 
 /** Clear editor if the given path is currently open. */
@@ -145,7 +145,7 @@ async function restoreLinks(snapshot: NoteDetail) {
   const api = await getAPI();
   for (const link of snapshot.links) {
     try {
-      await api.createLink(snapshot.path, link.target, link.rel, link.annotation);
+      await api.createLink(snapshot.path, link.target, link.rel, link.annotation ?? undefined);
       // Backend emits topology event for the new edge
     } catch {
       // Target may not exist or link may already exist — skip silently
@@ -356,8 +356,9 @@ export const useUndoStore = create<UndoState>((set, get) => ({
           await restoreNote(action.snapshot);
           await restoreLinks(action.snapshot);
           // Push without snapshot to undo stack (fresh undo will re-snapshot)
+          const undoAction: UndoableAction = { kind: "create-note", path: action.path };
           set((state) => ({
-            undoStack: [{ kind: "create-note", path: action.path }, ...state.undoStack].slice(0, MAX_UNDO_STACK),
+            undoStack: [undoAction, ...state.undoStack].slice(0, MAX_UNDO_STACK),
             isProcessing: false,
           }));
           showToast(set, `Redo: ${actionLabel(action)}`);
@@ -386,8 +387,9 @@ export const useUndoStore = create<UndoState>((set, get) => ({
             return;
           }
           await deleteNoteWithCleanup(snapshot.path);
+          const undoAction: UndoableAction = { kind: "delete-note", path: snapshot.path, snapshot };
           set((state) => ({
-            undoStack: [{ kind: "delete-note", path: snapshot.path, snapshot }, ...state.undoStack].slice(0, MAX_UNDO_STACK),
+            undoStack: [undoAction, ...state.undoStack].slice(0, MAX_UNDO_STACK),
             isProcessing: false,
           }));
           showToast(set, `Redo: ${actionLabel(action)}`);
@@ -409,7 +411,7 @@ export const useUndoStore = create<UndoState>((set, get) => ({
           }
           clearFocusIfTargeted(action.folderPath, true);
 
-          const result = await api.deleteFolder(action.folderPath, true);
+          await api.deleteFolder(action.folderPath, true);
           // Backend emits topology event for all deleted nodes
           // Remove folder and child folders from emptyFolders tracking
           const { emptyFolders } = useUIStore.getState();
@@ -424,8 +426,9 @@ export const useUndoStore = create<UndoState>((set, get) => ({
             useUIStore.setState({ emptyFolders: nextFolders });
           }
 
+          const undoAction: UndoableAction = { kind: "delete-folder", folderPath: action.folderPath, snapshots };
           set((state) => ({
-            undoStack: [{ kind: "delete-folder", folderPath: action.folderPath, snapshots }, ...state.undoStack].slice(0, MAX_UNDO_STACK),
+            undoStack: [undoAction, ...state.undoStack].slice(0, MAX_UNDO_STACK),
             isProcessing: false,
           }));
           showToast(set, `Redo: ${actionLabel(action)}`);

@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Fixes: Mermaid Height Setting and the Quality Gate
+
+- Fixed: changing Settings › Formatting › Mermaid diagrams › Max height now resizes the diagrams already on screen. Before, only diagrams rendered afterwards used the new height.
+- `./scripts/check.sh` passes again from start to end: the Rust workspace is formatted and free of clippy warnings, and the frontend has no type errors.
+- E2E specs no longer depend on the test window being visible. How it works: `tests/e2e/README.md` § Gotchas.
+
 ## Editor: Checkboxes in Tables and Column Wrapping
 
 - A table cell that holds only a box, `[ ]`/`[x]` or a symbol such as `◻`, `☐`, `⬜`, `☑` and `✅`, shows as a checkbox in the edit view, and a click anywhere in the cell toggles it. The file keeps the symbols it already uses: the opposite one is taken from the same table, then from the rest of the document. A table that also has `❌` cells is a yes/no comparison and stays text. The preview shows the symbols as before.

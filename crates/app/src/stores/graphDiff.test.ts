@@ -5,7 +5,7 @@ import { applyFilesChanged, applyTopologyDiff, nodeDtoEqual } from "./graphDiff"
 function makeNodes(...items: [string, string, string][]): Map<string, NodeDto> {
   const m = new Map<string, NodeDto>();
   for (const [path, title, note_type] of items) {
-    m.set(path, { path, title, note_type, tags: null });
+    m.set(path, { path, title, note_type, tags: null, modified: null, summary: null });
   }
   return m;
 }
@@ -29,7 +29,7 @@ describe("applyTopologyDiff", () => {
       const event: WorkspaceEvent = {
         type: "node-created",
         path: "Concepts/A.md",
-        node: { path: "Concepts/A.md", title: "A", note_type: "concept", tags: null },
+        node: { path: "Concepts/A.md", title: "A", note_type: "concept", tags: null, modified: null, summary: null },
       };
       const result = applyTopologyDiff(state, event);
       expect(result.nodes.has("Concepts/A.md")).toBe(true);
@@ -41,7 +41,7 @@ describe("applyTopologyDiff", () => {
       const event: WorkspaceEvent = {
         type: "node-created",
         path: "Concepts/A.md",
-        node: { path: "Concepts/A.md", title: "A", note_type: "concept", tags: null },
+        node: { path: "Concepts/A.md", title: "A", note_type: "concept", tags: null, modified: null, summary: null },
       };
       const result = applyTopologyDiff(state, event);
       expect(result.workspaceFiles.filter((f) => f === "Concepts/A.md")).toHaveLength(1);
@@ -54,7 +54,7 @@ describe("applyTopologyDiff", () => {
       const event: WorkspaceEvent = {
         type: "node-updated",
         path: "A.md",
-        node: { path: "A.md", title: "New", note_type: "book-note", tags: null },
+        node: { path: "A.md", title: "New", note_type: "book-note", tags: null, modified: null, summary: null },
       };
       const result = applyTopologyDiff(state, event);
       expect(result.nodes.get("A.md")?.title).toBe("New");
@@ -129,7 +129,7 @@ describe("applyTopologyDiff", () => {
 
       const event: WorkspaceEvent = {
         type: "topology-changed",
-        added_nodes: [{ path: "C.md", title: "C", note_type: "question", tags: null }],
+        added_nodes: [{ path: "C.md", title: "C", note_type: "question", tags: null, modified: null, summary: null }],
         removed_nodes: ["B.md"],
         added_edges: [makeEdge("A.md", "C.md", "leads-to")],
         removed_edges: [makeEdge("A.md", "B.md", "related-to")],
@@ -150,7 +150,7 @@ describe("applyTopologyDiff", () => {
       const state = makeState();
       const event: WorkspaceEvent = {
         type: "topology-changed",
-        added_nodes: [{ path: "Concepts", title: "Concepts", note_type: "folder", tags: null }],
+        added_nodes: [{ path: "Concepts", title: "Concepts", note_type: "folder", tags: null, modified: null, summary: null }],
         removed_nodes: [],
         added_edges: [],
         removed_edges: [],
@@ -184,7 +184,7 @@ describe("applyTopologyDiff", () => {
       const state = makeState(makeNodes(["A.md", "A", "concept"]));
       const event: WorkspaceEvent = {
         type: "topology-changed",
-        added_nodes: [{ path: "B.md", title: "B", note_type: "concept", tags: null }],
+        added_nodes: [{ path: "B.md", title: "B", note_type: "concept", tags: null, modified: null, summary: null }],
         removed_nodes: [],
         added_edges: [makeEdge("A.md", "B.md", "related-to")],
         removed_edges: [],
