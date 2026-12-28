@@ -2,6 +2,15 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Opening Workspaces in Cloud Folders
+
+- Opening a workspace no longer reads `.md` files already known not to be notes. On a workspace with 4,054 `.md` files, the second open reads 352. In a OneDrive folder with on-demand files, where each read can be a download, an open had taken up to 270 s.
+- Files that cannot be read are listed in a banner with the reason and a "Try again" button. Before, their notes disappeared from the graph with only a line in the log. A note that changed on disk and cannot be read keeps the version loaded before.
+- A file that could not be read is never overwritten, and creating or moving a note no longer replaces an existing file that is not a note.
+- Opening another segment while one loads no longer starts a second load or replaces the segment on screen when the first load ends. The home screen keeps showing "Opening...", and the current segment stays usable meanwhile.
+- A failed save now says why, and closing the tab or the segment stops instead of dropping the edits.
+- How it works: `docs/06-architecture.md` § Workspace load.
+
 ## Fixes: Reordering Tabs
 
 - Dragging a tab reorders the tabs again. Before, the app took the drag for a file coming from Finder and showed the import overlay. A line marks where the tab will land, on the right side of the target when moving right; dropping in the empty part of the bar moves the tab to the end, and Escape cancels.

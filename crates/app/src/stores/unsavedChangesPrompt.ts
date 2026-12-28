@@ -19,6 +19,16 @@ export function promptUnsavedChanges(tabId: string): Promise<UnsavedAction> {
   });
 }
 
+/** Ask whether to lose the edits of files that could not be saved. */
+export async function confirmDiscardEdits(files: string[]): Promise<boolean> {
+  resolvePrompt?.("cancel");
+  useUIStore.getState().openDiscardEditsDialog(files);
+  const action = await new Promise<UnsavedAction>((resolve) => {
+    resolvePrompt = resolve;
+  });
+  return action === "discard";
+}
+
 /** Called by UnsavedChangesDialog when the user clicks a button. */
 export function resolveUnsavedChanges(action: UnsavedAction) {
   useUIStore.getState().closeUnsavedChangesDialog();

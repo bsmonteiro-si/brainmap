@@ -32,13 +32,13 @@ describe("TauriBridge contract tests", () => {
 
   describe("workspace commands", () => {
     it("openWorkspace maps to open_workspace with path param", async () => {
-      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0 });
+      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures: [] });
       await bridge.openWorkspace("/tmp/ws");
       expect(mockInvoke).toHaveBeenCalledWith("open_workspace", { path: "/tmp/ws" });
     });
 
     it("switchWorkspace maps to switch_workspace with root param", async () => {
-      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0 });
+      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures: [] });
       await bridge.switchWorkspace("/tmp/ws");
       expect(mockInvoke).toHaveBeenCalledWith("switch_workspace", { root: "/tmp/ws" });
     });
@@ -49,8 +49,16 @@ describe("TauriBridge contract tests", () => {
       expect(mockInvoke).toHaveBeenCalledWith("close_workspace", { root: "/tmp/ws" });
     });
 
+    it("retryReadFailures maps to retry_read_failures and returns the failures left", async () => {
+      const read_failures = [{ path: "a.md", error: "Operation timed out", stale: true }];
+      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures });
+      const info = await bridge.retryReadFailures();
+      expect(mockInvoke).toHaveBeenCalledWith("retry_read_failures");
+      expect(info.read_failures).toEqual(read_failures);
+    });
+
     it("refreshWorkspace maps to refresh_workspace with no params", async () => {
-      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0 });
+      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures: [] });
       await bridge.refreshWorkspace();
       expect(mockInvoke).toHaveBeenCalledWith("refresh_workspace");
     });

@@ -30,6 +30,7 @@ const MOCK_INFO: WorkspaceInfo = {
   root: "/test/workspace",
   node_count: 5,
   edge_count: 3,
+  read_failures: [],
 };
 
 function setupWorkspaceState() {

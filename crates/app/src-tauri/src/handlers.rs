@@ -36,14 +36,30 @@ pub fn handle_open_workspace(path: &str) -> Result<(Workspace, WorkspaceInfoDto)
     info!(path = path, "opening workspace");
     let p = std::path::Path::new(path);
     let ws = Workspace::open_or_init(p).map_err(|e: BrainMapError| e.to_string())?;
+    let info = workspace_info(&ws);
+    Ok((ws, info))
+}
+
+pub fn workspace_info(ws: &Workspace) -> WorkspaceInfoDto {
     let stats = ws.stats();
-    let info = WorkspaceInfoDto {
+    WorkspaceInfoDto {
         name: ws.config.name.clone(),
-        root: ws.root.display().to_string(),
+        root: ws.root.to_string_lossy().to_string(),
         node_count: stats.node_count,
         edge_count: stats.edge_count,
-    };
-    Ok((ws, info))
+        read_failures: read_failures(ws),
+    }
+}
+
+pub fn read_failures(ws: &Workspace) -> Vec<ReadFailureDto> {
+    ws.read_failures()
+        .iter()
+        .map(|f| ReadFailureDto {
+            path: f.path.clone(),
+            error: f.error.clone(),
+            stale: f.stale,
+        })
+        .collect()
 }
 
 /// Get the full graph topology (all nodes + all edges).
@@ -817,6 +833,7 @@ pub fn handle_write_raw_note(
         return Err("Path is not a BrainMap-managed note".to_string());
     }
     let abs = validate_relative_path(&ws.root, path)?;
+    ws.ensure_writable(path).map_err(|e| e.to_string())?;
     std::fs::write(&abs, content).map_err(|e| format!("Failed to write file: {}", e))?;
     let diff = ws
         .reload_file(path)
@@ -1500,6 +1517,52 @@ mod tests {
 
     fn make_test_workspace(dir: &std::path::Path) -> Workspace {
         Workspace::open_or_init(dir).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn write_note(dir: &std::path::Path, rel: &str, id: u32, title: &str) {
+        let content = format!("---\nid: 550e8400-e29b-41d4-a716-{id:012}\ntitle: {title}\ntype: concept\ncreated: 2025-01-15\nmodified: 2025-01-15\n---\n");
+        std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(rel), content).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_info_lists_the_files_that_could_not_be_read() {
+        let dir = TempDir::new().unwrap();
+        write_note(dir.path(), "a.md", 1, "A");
+        set_mode(&dir.path().join("a.md"), 0o000);
+
+        let info = workspace_info(&make_test_workspace(dir.path()));
+
+        assert_eq!(info.read_failures.len(), 1);
+        assert_eq!(info.read_failures[0].path, "a.md");
+        assert!(!info.read_failures[0].stale);
+        assert!(!info.read_failures[0].error.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_raw_note_does_not_replace_a_version_that_was_not_read() {
+        let dir = TempDir::new().unwrap();
+        write_note(dir.path(), "a.md", 1, "Old");
+        let ws = make_test_workspace(dir.path());
+        write_note(dir.path(), "a.md", 1, "Newer on disk");
+        set_mode(&dir.path().join("a.md"), 0o000);
+        let mut ws = ws.reopen().unwrap();
+        set_mode(&dir.path().join("a.md"), 0o644);
+
+        let result = handle_write_raw_note(&mut ws, "a.md", "replaced");
+
+        assert!(result.unwrap_err().contains("could not read a.md"));
+        let on_disk = std::fs::read_to_string(dir.path().join("a.md")).unwrap();
+        assert!(on_disk.contains("Newer on disk"));
     }
 
     #[test]

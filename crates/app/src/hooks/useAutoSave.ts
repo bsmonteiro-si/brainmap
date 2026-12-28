@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useEditorStore } from "../stores/editorStore";
 import { useTabStore, isUntitledTab } from "../stores/tabStore";
+import { useUIStore } from "../stores/uiStore";
 
 const AUTO_SAVE_DELAY = 1500;
 
@@ -16,7 +17,7 @@ function trySave() {
     editedFrontmatter.title.trim() === ""
   )
     return;
-  useEditorStore.getState().saveNote();
+  useEditorStore.getState().saveNote({ background: true });
 }
 
 export function useAutoSave() {
@@ -30,6 +31,15 @@ export function useAutoSave() {
   };
 
   useEffect(() => {
+    const saveOrPostpone = () => {
+      // The user is deciding whether to discard these edits.
+      if (useUIStore.getState().unsavableFiles) {
+        timerRef.current = setTimeout(saveOrPostpone, AUTO_SAVE_DELAY);
+        return;
+      }
+      trySave();
+    };
+
     let prevDirty = useEditorStore.getState().isDirty;
     let prevPath = useEditorStore.getState().activeNote?.path ?? useEditorStore.getState().activePlainFile?.path ?? useTabStore.getState().activeTabId ?? null;
 
@@ -49,7 +59,7 @@ export function useAutoSave() {
       // isDirty is true — reset debounce on every edit
       if (state.isDirty) {
         clearTimer();
-        timerRef.current = setTimeout(trySave, AUTO_SAVE_DELAY);
+        timerRef.current = setTimeout(saveOrPostpone, AUTO_SAVE_DELAY);
       }
 
       // isDirty became false (manual save or other) — clear timer
@@ -63,7 +73,7 @@ export function useAutoSave() {
     // Window blur: save immediately when user leaves the app
     const handleBlur = () => {
       clearTimer();
-      trySave();
+      saveOrPostpone();
     };
     window.addEventListener("blur", handleBlur);
 

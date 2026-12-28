@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use brainmap_core::workspace::Workspace;
 
@@ -15,6 +15,9 @@ pub struct WorkspaceSlot {
     pub expected_writes: HashSet<PathBuf>,
 }
 
+/// Outcome of a load in progress, shared by every caller waiting for it.
+type OpenCell = Arc<OnceLock<Result<(), String>>>;
+
 /// Application state shared across Tauri commands and the file watcher.
 ///
 /// Supports multiple simultaneously-open workspaces (segments). Each workspace
@@ -24,6 +27,8 @@ pub struct WorkspaceSlot {
 pub struct AppState {
     /// Keyed by canonicalized root path.
     slots: Arc<RwLock<HashMap<String, Arc<Mutex<WorkspaceSlot>>>>>,
+    /// Loads in progress, keyed by canonicalized root path.
+    opening: Arc<Mutex<HashMap<String, OpenCell>>>,
     /// The currently active workspace root (canonicalized).
     active_root: Arc<Mutex<Option<String>>>,
     /// Per-workspace file watchers. Dropping a debouncer stops its watcher.
@@ -37,6 +42,7 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             slots: Arc::new(RwLock::new(HashMap::new())),
+            opening: Arc::new(Mutex::new(HashMap::new())),
             active_root: Arc::new(Mutex::new(None)),
             watchers: Arc::new(Mutex::new(HashMap::new())),
             tex_builds: TexBuildRegistry::default(),
@@ -103,15 +109,50 @@ impl AppState {
 
     // ── Slot lifecycle ──────────────────────────────────────────────────
 
-    /// Insert a new workspace slot. Returns false if a slot for this root
-    /// already exists.
-    pub fn insert_slot(&self, root: String, slot: WorkspaceSlot) -> bool {
-        let mut map = self.slots.write().unwrap_or_else(|p| p.into_inner());
-        if map.contains_key(&root) {
-            return false;
+    /// Run `load` and store its slot under `root`, unless a slot is already
+    /// there. Callers that arrive while a load of the same root is running wait
+    /// for it and get its result, error included.
+    ///
+    /// Returns true to the one caller whose `load` ran.
+    pub fn open_once<F>(&self, root: &str, load: F) -> Result<bool, String>
+    where
+        F: FnOnce() -> Result<WorkspaceSlot, String>,
+    {
+        let cell = {
+            let mut opening = self.opening.lock().unwrap_or_else(|p| p.into_inner());
+            opening.entry(root.to_string()).or_default().clone()
+        };
+
+        let mut loaded_here = false;
+        let result = cell
+            .get_or_init(|| {
+                // Another load may have ended after this caller last looked.
+                if self.has_slot(root) {
+                    return Ok(());
+                }
+                loaded_here = true;
+                reject_overlap(&self.list_roots(), root)?;
+                let slot = load()?;
+                self.insert_slot(root, slot)
+            })
+            .clone();
+
+        // Only this load's own cell: a late waiter must not drop a newer one.
+        let mut opening = self.opening.lock().unwrap_or_else(|p| p.into_inner());
+        if opening.get(root).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+            opening.remove(root);
         }
-        map.insert(root, Arc::new(Mutex::new(slot)));
-        true
+        result.map(|()| loaded_here)
+    }
+
+    /// Checks the overlap again under the write lock: two loads of nested
+    /// folders can both pass the check made before loading.
+    fn insert_slot(&self, root: &str, slot: WorkspaceSlot) -> Result<(), String> {
+        let mut map = self.slots.write().unwrap_or_else(|p| p.into_inner());
+        let roots: Vec<String> = map.keys().cloned().collect();
+        reject_overlap(&roots, root)?;
+        map.insert(root.to_string(), Arc::new(Mutex::new(slot)));
+        Ok(())
     }
 
     /// Remove a workspace slot. Returns true if the slot existed.
@@ -124,22 +165,6 @@ impl AppState {
     pub fn has_slot(&self, root: &str) -> bool {
         let map = self.slots.read().unwrap_or_else(|p| p.into_inner());
         map.contains_key(root)
-    }
-
-    /// Check if a new root would overlap with any existing slot (one is a
-    /// subdirectory of the other).
-    pub fn overlaps_existing(&self, canonical_root: &str) -> Option<String> {
-        let map = self.slots.read().unwrap_or_else(|p| p.into_inner());
-        let new_path = Path::new(canonical_root);
-        for existing in map.keys() {
-            let existing_path = Path::new(existing);
-            if new_path.starts_with(existing_path) || existing_path.starts_with(new_path) {
-                if existing != canonical_root {
-                    return Some(existing.clone());
-                }
-            }
-        }
-        None
     }
 
     /// List all open workspace roots.
@@ -216,4 +241,140 @@ pub fn canonicalize_root(path: &str) -> String {
             // Strip trailing slash for consistency
             path.trim_end_matches('/').to_string()
         })
+}
+
+/// Fails when one of `roots` contains `new_root` or is inside it.
+fn reject_overlap(roots: &[String], new_root: &str) -> Result<(), String> {
+    let new_path = Path::new(new_root);
+    let overlapping = roots.iter().find(|existing| {
+        let existing_path = Path::new(existing);
+        existing.as_str() != new_root
+            && (new_path.starts_with(existing_path) || existing_path.starts_with(new_path))
+    });
+    match overlapping {
+        Some(existing) => Err(format!(
+            "Cannot open workspace: path overlaps with already-open workspace at {existing}"
+        )),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use tempfile::TempDir;
+
+    fn slot(dir: &Path) -> WorkspaceSlot {
+        WorkspaceSlot {
+            workspace: Workspace::open_or_init(dir).unwrap(),
+            expected_writes: HashSet::new(),
+        }
+    }
+
+    /// Starts a load of `root` that ends only when `release` is sent, and a
+    /// second caller that arrives while it runs. Returns both results.
+    fn open_twice_at_once(
+        state: &AppState,
+        root: &str,
+        load: impl Fn() -> Result<WorkspaceSlot, String> + Sync,
+    ) -> (Result<bool, String>, Result<bool, String>) {
+        let (started, wait_started) = mpsc::channel();
+        let (release, wait_release) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let load = &load;
+            let first = scope.spawn(move || {
+                state.open_once(root, || {
+                    started.send(()).unwrap();
+                    wait_release.recv().unwrap();
+                    load()
+                })
+            });
+            wait_started.recv().unwrap();
+            let second = scope.spawn(move || state.open_once(root, load));
+            // The cell is held by the map, the first caller and, once it
+            // waits, the second one.
+            while state
+                .opening
+                .lock()
+                .unwrap()
+                .get(root)
+                .map_or(0, Arc::strong_count)
+                < 3
+            {
+                std::thread::yield_now();
+            }
+            release.send(()).unwrap();
+            (first.join().unwrap(), second.join().unwrap())
+        })
+    }
+
+    #[test]
+    fn concurrent_opens_of_one_root_share_one_load() {
+        let dir = TempDir::new().unwrap();
+        let state = AppState::new();
+        let loads = AtomicUsize::new(0);
+
+        let results = open_twice_at_once(&state, "/w", || {
+            loads.fetch_add(1, Ordering::SeqCst);
+            Ok(slot(dir.path()))
+        });
+
+        assert_eq!(results, (Ok(true), Ok(false)));
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert!(state.has_slot("/w"));
+        assert!(state.opening.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn concurrent_opens_share_an_error_and_a_later_open_loads_again() {
+        let dir = TempDir::new().unwrap();
+        let state = AppState::new();
+
+        let (first, second) = open_twice_at_once(&state, "/w", || Err("disk".to_string()));
+
+        assert_eq!(first, Err("disk".to_string()));
+        assert_eq!(second, Err("disk".to_string()));
+        assert_eq!(state.open_once("/w", || Ok(slot(dir.path()))), Ok(true));
+    }
+
+    #[test]
+    fn an_open_root_is_not_loaded_again() {
+        let dir = TempDir::new().unwrap();
+        let state = AppState::new();
+        state.open_once("/w", || Ok(slot(dir.path()))).unwrap();
+
+        assert_eq!(state.open_once("/w", || panic!("loaded twice")), Ok(false));
+    }
+
+    #[test]
+    fn opening_does_not_change_the_active_root() {
+        let dir = TempDir::new().unwrap();
+        let state = AppState::new();
+        state.set_active_root(Some("/shown".to_string()));
+
+        state.open_once("/w", || Ok(slot(dir.path()))).unwrap();
+
+        assert_eq!(state.get_active_root().as_deref(), Some("/shown"));
+    }
+
+    #[test]
+    fn nested_roots_are_rejected_before_and_after_loading() {
+        let dir = TempDir::new().unwrap();
+        let state = AppState::new();
+        state.open_once("/w", || Ok(slot(dir.path()))).unwrap();
+
+        let result = state.open_once("/w/sub", || panic!("loaded an overlapping root"));
+        assert!(result.unwrap_err().contains("overlaps"));
+
+        // "/x" is opened while "/x/sub" loads.
+        let result = state.open_once("/x/sub", || {
+            state.open_once("/x", || Ok(slot(dir.path()))).unwrap();
+            Ok(slot(dir.path()))
+        });
+        assert!(result.unwrap_err().contains("overlaps"));
+        assert!(!state.has_slot("/x/sub"));
+        assert!(!state.list_roots().contains(&"/x/sub".to_string()));
+    }
 }

@@ -87,7 +87,7 @@ export function LinksEditor({ notePath, links }: Props) {
       await useEditorStore.getState().refreshActiveNote();
     } catch (e) {
       log.error("components::LinksEditor", "failed to delete link", { notePath, target: link.target, error: String(e) });
-      setError("Failed to remove link");
+      setError(`Failed to remove link: ${String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -105,7 +105,7 @@ export function LinksEditor({ notePath, links }: Props) {
       setNewTarget("");
     } catch (e) {
       log.error("components::LinksEditor", "failed to create link", { notePath, target: resolvedTarget, error: String(e) });
-      setError("Failed to add link");
+      setError(`Failed to add link: ${String(e)}`);
     } finally {
       setBusy(false);
     }

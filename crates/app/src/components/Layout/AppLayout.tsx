@@ -13,6 +13,7 @@ import { IconSidebar } from "./IconSidebar";
 import { CanvasPanel } from "../Canvas/CanvasPanel";
 import { VideoPipPanel } from "../Editor/VideoPipPanel";
 import { TabBar } from "../Editor/TabBar";
+import { ReadFailureBanner } from "./ReadFailureBanner";
 import { useExternalDragDrop } from "../../hooks/useExternalDragDrop";
 
 const PANEL_IDS = {
@@ -79,6 +80,7 @@ export function AppLayout() {
   return (
     <>
       {headerLayout === "elevated" && <StatusBar />}
+      <ReadFailureBanner />
       <div className="app-layout-root">
         <IconSidebar />
         <Group

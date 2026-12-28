@@ -8,6 +8,7 @@ export type { NodeDto, EdgeDto, TypedLinkDto, StatsDto } from "./generated";
 
 export type { GraphTopologyDto as GraphTopology } from "./generated";
 export type { WorkspaceInfoDto as WorkspaceInfo } from "./generated";
+export type { ReadFailureDto as ReadFailure } from "./generated";
 export type { NoteDetailDto as NoteDetail } from "./generated";
 export type { PlainFileDto as PlainFileDetail } from "./generated";
 export type { PdfMetaDto as PdfFileMeta } from "./generated";
@@ -35,7 +36,7 @@ export type { SubgraphDto as Subgraph } from "./generated";
 
 // ── Hand-written types (no Rust equivalent) ─────────────────────────
 
-import type { NodeDto, EdgeDto } from "./generated";
+import type { NodeDto, EdgeDto, ReadFailureDto } from "./generated";
 
 export interface SearchFilters {
   note_type?: string;
@@ -50,7 +51,8 @@ export type WorkspaceEvent =
   | { type: "edge-created"; edge: EdgeDto; workspace_root?: string }
   | { type: "edge-deleted"; edge: EdgeDto; workspace_root?: string }
   | { type: "topology-changed"; added_nodes: NodeDto[]; removed_nodes: string[]; added_edges: EdgeDto[]; removed_edges: EdgeDto[]; workspace_root?: string }
-  | { type: "files-changed"; added_files: string[]; removed_files: string[]; workspace_root?: string };
+  | { type: "files-changed"; added_files: string[]; removed_files: string[]; workspace_root?: string }
+  | { type: "read-failures-changed"; read_failures: ReadFailureDto[]; workspace_root?: string };
 
 // ── API Interface ──────────────────────────────────────────────────
 
@@ -69,10 +71,12 @@ import type {
 } from "./generated";
 
 export interface BrainMapAPI {
+  /** Loads a workspace. `switchWorkspace` then makes it the active one. */
   openWorkspace(path: string): Promise<WorkspaceInfoDto>;
   switchWorkspace(root: string): Promise<WorkspaceInfoDto>;
   closeWorkspace(root: string): Promise<void>;
   refreshWorkspace(): Promise<WorkspaceInfoDto>;
+  retryReadFailures(): Promise<WorkspaceInfoDto>;
   getGraphTopology(): Promise<GraphTopologyDto>;
   getNodeSummary(path: string): Promise<NodeSummaryDto>;
   readNote(path: string): Promise<NoteDetailDto>;

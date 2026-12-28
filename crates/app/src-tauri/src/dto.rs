@@ -93,6 +93,17 @@ pub struct WorkspaceInfoDto {
     pub root: String,
     pub node_count: usize,
     pub edge_count: usize,
+    pub read_failures: Vec<ReadFailureDto>,
+}
+
+/// A file (or directory) whose current content the workspace could not read.
+#[derive(Debug, Serialize, Clone, PartialEq, TS)]
+#[ts(export, export_to = "../../src/api/generated/")]
+pub struct ReadFailureDto {
+    pub path: String,
+    pub error: String,
+    /// The workspace shows an older version than the one on disk.
+    pub stale: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -494,6 +505,7 @@ mod tests {
 
         // Response DTOs
         WorkspaceInfoDto::export_all().expect("WorkspaceInfoDto");
+        ReadFailureDto::export_all().expect("ReadFailureDto");
         GraphTopologyDto::export_all().expect("GraphTopologyDto");
         NodeDto::export_all().expect("NodeDto");
         EdgeDto::export_all().expect("EdgeDto");

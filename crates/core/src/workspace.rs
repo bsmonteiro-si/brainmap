@@ -3,21 +3,25 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tracing::{debug, info, warn};
-use walkdir::WalkDir;
 
 use chrono::Local;
 
-use crate::config::{load_config, save_config, DirIgnore, WorkspaceConfig};
+use crate::config::{load_config, save_config, WorkspaceConfig};
 use crate::error::{BrainMapError, Result};
 use crate::graph::{compute_folder_hierarchy, Graph, Subgraph};
 use crate::index::Index;
+use crate::load::{
+    file_exists, is_at_or_under, load_notes, scan_md_files, Previous, ReadFailure, Reread,
+    RereadRequest,
+};
 use crate::model::{
     humanize_folder_name, Direction, Edge, EdgeKind, Frontmatter, GraphDiff, NodeData, Note,
     NoteId, RelativePath, Status, TypedLink,
 };
+use crate::non_note_cache::FileStamp;
 use crate::parser;
 
-const BRAINMAP_DIR: &str = ".brainmap";
+pub(crate) const BRAINMAP_DIR: &str = ".brainmap";
 
 pub struct Workspace {
     pub root: PathBuf,
@@ -25,6 +29,13 @@ pub struct Workspace {
     pub graph: Graph,
     pub index: Index,
     pub notes: HashMap<RelativePath, Note>,
+    /// Files whose current content the workspace does not have, sorted by
+    /// path. They are never overwritten, see `ensure_writable`.
+    read_failures: Vec<ReadFailure>,
+    /// Stamp each note's file had when it was parsed. Absent once the note is
+    /// changed in memory: only parsing the file again tells what it holds
+    /// (inline links, or the old content if the write failed).
+    stamps: HashMap<RelativePath, FileStamp>,
 }
 
 #[derive(Debug, Serialize)]
@@ -85,7 +96,7 @@ impl Workspace {
 
     pub fn open(path: &Path) -> Result<Self> {
         let root = find_workspace_root(path)?;
-        Self::load_from_root(&root)
+        Self::load_from_root(&root, None, &HashMap::new())
     }
 
     /// Open a workspace rooted exactly at `path`, initializing if needed.
@@ -101,42 +112,46 @@ impl Workspace {
         if !brainmap_dir.is_dir() {
             Self::init(path)?;
         }
-        Self::load_from_root(path)
+        Self::load_from_root(path, None, &HashMap::new())
     }
 
-    fn load_from_root(root: &Path) -> Result<Self> {
+    /// Loads the workspace again from disk. Notes whose file did not change are
+    /// not read again, and a note that can no longer be read keeps the version
+    /// loaded here (listed in `read_failures` as stale).
+    pub fn reopen(&self) -> Result<Self> {
+        self.reopen_except(&HashMap::new())
+    }
+
+    fn reopen_except(&self, unreadable: &HashMap<String, String>) -> Result<Self> {
+        if !self.root.join(BRAINMAP_DIR).is_dir() {
+            Self::init(&self.root)?;
+        }
+        Self::load_from_root(&self.root, Some(self), unreadable)
+    }
+
+    fn load_from_root(
+        root: &Path,
+        previous: Option<&Self>,
+        unreadable: &HashMap<String, String>,
+    ) -> Result<Self> {
         let brainmap_dir = root.join(BRAINMAP_DIR);
         let mut config = load_config(&brainmap_dir)?;
 
-        let md_files = scan_md_files(root, &config.dir_ignore());
-        let mut notes = HashMap::new();
-        let mut parse_errors = Vec::new();
+        let scan = scan_md_files(root, &config.dir_ignore());
+        let previous = previous.map(|ws| Previous {
+            notes: &ws.notes,
+            stamps: &ws.stamps,
+        });
+        let loaded = load_notes(root, &brainmap_dir, scan, previous, unreadable);
+        let notes = loaded.notes;
 
-        for file_path in &md_files {
-            match parser::parse_file(root, file_path) {
-                Ok(note) => {
-                    if config.register_note_type(&note.frontmatter.note_type) {
-                        warn!(
-                            note_type = %note.frontmatter.note_type,
-                            path = %note.path,
-                            "unregistered note type"
-                        );
-                    }
-                    notes.insert(note.path.clone(), note);
-                }
-                Err(e) => {
-                    parse_errors.push(format!("{}: {}", file_path.display(), e));
-                }
-            }
-        }
-
-        if !parse_errors.is_empty() {
-            warn!(
-                count = parse_errors.len(),
-                "parse errors during workspace load"
-            );
-            for err in &parse_errors {
-                warn!(error = %err, "note parse failed");
+        for note in notes.values() {
+            if config.register_note_type(&note.frontmatter.note_type) {
+                warn!(
+                    note_type = %note.frontmatter.note_type,
+                    path = %note.path,
+                    "unregistered note type"
+                );
             }
         }
 
@@ -247,7 +262,211 @@ impl Workspace {
             graph,
             index,
             notes,
+            read_failures: loaded.failures,
+            stamps: loaded.stamps,
         })
+    }
+
+    pub fn read_failures(&self) -> &[ReadFailure] {
+        &self.read_failures
+    }
+
+    fn read_failure_of(&self, rel_path: &str) -> Option<&ReadFailure> {
+        self.read_failures.iter().find(|f| f.covers(rel_path))
+    }
+
+    /// Fails when the file at `rel_path` holds content the workspace could not
+    /// read. Writing the note from memory would destroy that content.
+    pub fn ensure_writable(&self, rel_path: &str) -> Result<()> {
+        match self.read_failure_of(rel_path) {
+            Some(failure) => Err(failure.to_error()),
+            None => Ok(()),
+        }
+    }
+
+    /// Fails when a new note cannot be placed at `rel_path` without touching
+    /// something that is already there.
+    pub fn ensure_vacant(&self, rel_path: &str) -> Result<()> {
+        self.ensure_not_ignored(rel_path, false)?;
+        self.ensure_writable(rel_path)?;
+        if self.notes.contains_key(&RelativePath::new(rel_path))
+            || may_exist(&self.root.join(rel_path))
+        {
+            return Err(BrainMapError::DuplicatePath(rel_path.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Every check `move_note` makes before it changes anything.
+    pub fn ensure_note_movable(&self, old_path: &str, new_path: &str) -> Result<()> {
+        let old_rp = RelativePath::new(old_path);
+        if !self.notes.contains_key(&old_rp) {
+            self.ensure_writable(old_path)?;
+            return Err(BrainMapError::FileNotFound(old_path.to_string()));
+        }
+        // On a case-insensitive filesystem, a rename that only changes the case
+        // finds the note itself at the destination.
+        let destination_is_itself = old_path.to_lowercase() == new_path.to_lowercase()
+            && !self.notes.contains_key(&RelativePath::new(new_path))
+            && is_same_file(&self.root.join(old_path), &self.root.join(new_path));
+        if destination_is_itself {
+            self.ensure_not_ignored(new_path, false)?;
+        } else {
+            self.ensure_vacant(new_path)?;
+        }
+        self.ensure_writable(old_path)?;
+        for source in self.notes_linking_to(|target| *target == old_rp) {
+            self.ensure_writable(source.as_str())?;
+        }
+        Ok(())
+    }
+
+    /// Every check `move_folder` makes before it changes anything.
+    pub fn ensure_folder_movable(&self, old_folder: &str, new_folder: &str) -> Result<()> {
+        self.ensure_not_ignored(new_folder, true)?;
+        let old_folder = old_folder.trim_end_matches('/');
+        if !self.root.join(old_folder).is_dir() {
+            return Err(BrainMapError::FileNotFound(old_folder.to_string()));
+        }
+        if may_exist(&self.root.join(new_folder)) {
+            return Err(BrainMapError::DuplicatePath(new_folder.to_string()));
+        }
+        self.ensure_writable(old_folder)?;
+        if let Some(failure) = self
+            .read_failures
+            .iter()
+            .find(|f| is_at_or_under(&f.path, old_folder))
+        {
+            return Err(failure.to_error());
+        }
+        for source in self.notes_linking_to(|target| is_at_or_under(target.as_str(), old_folder)) {
+            self.ensure_writable(source.as_str())?;
+        }
+        Ok(())
+    }
+
+    fn notes_linking_to(&self, matches: impl Fn(&RelativePath) -> bool) -> Vec<&RelativePath> {
+        self.notes
+            .values()
+            .filter(|note| {
+                note.frontmatter
+                    .links
+                    .iter()
+                    .any(|l| matches(&note.path.resolve_relative(&l.target)))
+            })
+            .map(|note| &note.path)
+            .collect()
+    }
+
+    fn set_stamp(&mut self, path: &RelativePath, stamp: Option<FileStamp>) {
+        match stamp {
+            Some(stamp) => self.stamps.insert(path.clone(), stamp),
+            None => self.stamps.remove(path),
+        };
+    }
+
+    /// Fails when the file does not exist and, as a read failure, when that
+    /// cannot be told.
+    fn ensure_present(&mut self, rel_path: &str) -> Result<()> {
+        match file_exists(&self.root.join(rel_path)) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(BrainMapError::FileNotFound(rel_path.to_string())),
+            Err(e) => {
+                self.record_read_failure(rel_path, e.to_string());
+                Err(BrainMapError::ReadFailed {
+                    path: rel_path.to_string(),
+                    reason: e.to_string(),
+                })
+            }
+        }
+    }
+
+    fn record_read_failure(&mut self, rel_path: &str, error: String) {
+        let failure = ReadFailure {
+            path: rel_path.to_string(),
+            error,
+            stale: self.notes.contains_key(&RelativePath::new(rel_path)),
+        };
+        match self
+            .read_failures
+            .binary_search_by(|f| f.path.as_str().cmp(rel_path))
+        {
+            Ok(i) => self.read_failures[i] = failure,
+            Err(i) => self.read_failures.insert(i, failure),
+        }
+    }
+
+    /// Drops the note and what is known about its file.
+    fn forget_file(&mut self, path: &RelativePath) {
+        self.notes.remove(path);
+        self.stamps.remove(path);
+        self.clear_read_failure(path.as_str());
+    }
+
+    fn clear_read_failure(&mut self, rel_path: &str) {
+        self.read_failures.retain(|f| f.path != rel_path);
+    }
+
+    pub fn reread_request(&self) -> RereadRequest {
+        RereadRequest {
+            root: self.root.clone(),
+            ignore: self.config.dir_ignore(),
+            paths: self.read_failures.iter().map(|f| f.path.clone()).collect(),
+            stamps: self.stamps.clone(),
+        }
+    }
+
+    /// Loads what could be read and keeps the rest listed.
+    pub fn apply_reread(&mut self, reread: Reread) -> Result<()> {
+        if reread.has_directory {
+            // A new directory can bring aliases of files already loaded, which
+            // only a full scan resolves. It does not read the files that failed.
+            *self = self.reopen_except(&reread.unreadable)?;
+            return Ok(());
+        }
+        for (path, error) in reread.unreadable {
+            // Not listed anymore: a file event loaded or removed it meanwhile.
+            if self.read_failures.iter().any(|f| f.path == path) {
+                self.record_read_failure(&path, error);
+            }
+        }
+        for path in &reread.readable {
+            if let Err(e) = self.retry_read(path) {
+                warn!(path = %path, error = %e, "retried read failed");
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_read(&mut self, rel_path: &str) -> Result<()> {
+        match self.add_file(rel_path) {
+            Ok(_) => Ok(()),
+            // It may have been a directory.
+            Err(BrainMapError::FileNotFound(_)) => {
+                let gone: Vec<RelativePath> = self
+                    .notes
+                    .keys()
+                    .filter(|p| is_at_or_under(p.as_str(), rel_path))
+                    .cloned()
+                    .collect();
+                for path in gone {
+                    self.remove_file(path.as_str())?;
+                }
+                self.clear_read_failure(rel_path);
+                Ok(())
+            }
+            Err(e @ BrainMapError::ReadFailed { .. }) => Err(e),
+            // Readable again. If it is not a valid note there is nothing to
+            // load, but an older version still in memory must not replace it.
+            Err(e) if self.notes.contains_key(&RelativePath::new(rel_path)) => {
+                self.record_read_failure(rel_path, e.to_string());
+                Err(e)
+            }
+            Err(_) => {
+                self.clear_read_failure(rel_path);
+                Ok(())
+            }
+        }
     }
 
     /// True when `rel_path` lies inside a directory the workspace ignores (or,
@@ -279,6 +498,14 @@ impl Workspace {
 
     pub fn validate(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
+
+        for failure in &self.read_failures {
+            issues.push(ValidationIssue {
+                severity: Severity::Error,
+                message: failure.to_error().to_string(),
+                path: Some(failure.path.clone()),
+            });
+        }
 
         for note in self.notes.values() {
             for link in &note.frontmatter.links {
@@ -354,11 +581,8 @@ impl Workspace {
         extra: HashMap<String, serde_yaml::Value>,
         body: String,
     ) -> Result<RelativePath> {
-        self.ensure_not_ignored(rel_path, false)?;
+        self.ensure_vacant(rel_path)?;
         let path = RelativePath::new(rel_path);
-        if self.notes.contains_key(&path) {
-            return Err(BrainMapError::DuplicatePath(rel_path.to_string()));
-        }
 
         let today = Local::now().date_naive();
         let frontmatter = Frontmatter {
@@ -495,7 +719,10 @@ impl Workspace {
         let path = RelativePath::new(rel_path);
         self.notes
             .get(&path)
-            .ok_or_else(|| BrainMapError::FileNotFound(rel_path.to_string()))
+            .ok_or_else(|| match self.read_failure_of(rel_path) {
+                Some(failure) => failure.to_error(),
+                None => BrainMapError::FileNotFound(rel_path.to_string()),
+            })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -511,7 +738,9 @@ impl Workspace {
         extra: Option<HashMap<String, serde_yaml::Value>>,
         body: Option<String>,
     ) -> Result<()> {
+        self.ensure_writable(rel_path)?;
         let path = RelativePath::new(rel_path);
+        self.stamps.remove(&path);
         let note = self
             .notes
             .get_mut(&path)
@@ -589,7 +818,7 @@ impl Workspace {
 
         let parent_dir = path.parent();
 
-        self.notes.remove(&path);
+        self.forget_file(&path);
         self.graph.remove_node(&path);
         self.index.remove_note(&path)?;
 
@@ -620,7 +849,7 @@ impl Workspace {
 
         let parent_dir = path.parent();
 
-        self.notes.remove(&path);
+        self.forget_file(&path);
         self.graph.remove_node(&path);
         self.index.remove_note(&path)?;
 
@@ -647,6 +876,7 @@ impl Workspace {
         let source = RelativePath::new(source_path);
         let target = RelativePath::new(target_path);
 
+        self.ensure_writable(source_path)?;
         if !self.notes.contains_key(&source) {
             return Err(BrainMapError::FileNotFound(source_path.to_string()));
         }
@@ -673,6 +903,7 @@ impl Workspace {
             });
         }
 
+        self.stamps.remove(&source);
         let note = self.notes.get_mut(&source).unwrap();
         note.frontmatter.links.push(TypedLink {
             target: relative_target,
@@ -763,6 +994,7 @@ impl Workspace {
         let source = RelativePath::new(source_path);
         let target = RelativePath::new(target_path);
 
+        self.ensure_writable(source_path)?;
         let note = self
             .notes
             .get(&source)
@@ -779,6 +1011,7 @@ impl Workspace {
                 rel: rel.to_string(),
             })?;
 
+        self.stamps.remove(&source);
         let note = self.notes.get_mut(&source).unwrap();
         note.frontmatter.links.remove(link_idx);
         note.frontmatter.modified = Local::now().date_naive();
@@ -808,11 +1041,20 @@ impl Workspace {
         let path = RelativePath::new(rel_path);
         let file_path = self.root.join(rel_path);
 
-        if !file_path.exists() {
-            return Err(BrainMapError::FileNotFound(rel_path.to_string()));
-        }
+        self.ensure_present(rel_path)?;
 
-        let new_note = parser::parse_file(&self.root, &file_path)?;
+        // Taken before the read: a file that changes in between is read again.
+        let stamp = FileStamp::of(&file_path).ok().flatten();
+        let new_note = match parser::parse_file(&self.root, &file_path) {
+            Err(BrainMapError::ReadFailed { path: p, reason }) => {
+                // With the same stamp, the note in memory is what the file holds.
+                if stamp.is_none() || self.stamps.get(&path) != stamp.as_ref() {
+                    self.record_read_failure(rel_path, reason.clone());
+                }
+                return Err(BrainMapError::ReadFailed { path: p, reason });
+            }
+            parsed => parsed?,
+        };
 
         // Collect old edges for this node
         let old_outgoing: Vec<Edge> = self
@@ -876,6 +1118,8 @@ impl Workspace {
         self.index.update_note(&new_note, mtime)?;
 
         // Update in-memory note
+        self.set_stamp(&path, stamp);
+        self.clear_read_failure(rel_path);
         self.notes.insert(path, new_note);
 
         debug!(path = rel_path, "file reloaded");
@@ -899,11 +1143,21 @@ impl Workspace {
             return self.reload_file(rel_path);
         }
 
-        if !file_path.exists() {
-            return Err(BrainMapError::FileNotFound(rel_path.to_string()));
-        }
+        self.ensure_present(rel_path)?;
 
-        let note = parser::parse_file(&self.root, &file_path)?;
+        let stamp = FileStamp::of(&file_path).ok().flatten();
+        let note = match parser::parse_file(&self.root, &file_path) {
+            Err(BrainMapError::ReadFailed { path: p, reason }) => {
+                self.record_read_failure(rel_path, reason.clone());
+                return Err(BrainMapError::ReadFailed { path: p, reason });
+            }
+            Err(e) => {
+                // Read, and not a note.
+                self.clear_read_failure(rel_path);
+                return Err(e);
+            }
+            Ok(note) => note,
+        };
 
         let node_data = NodeData {
             title: note.frontmatter.title.clone(),
@@ -945,6 +1199,8 @@ impl Workspace {
         // Ensure folder nodes exist for this note's ancestors.
         let (folder_nodes, folder_edges) = self.ensure_folder_nodes(&path);
 
+        self.set_stamp(&path, stamp);
+        self.clear_read_failure(rel_path);
         self.notes.insert(path, note);
 
         let mut added_nodes = vec![node_data];
@@ -964,6 +1220,7 @@ impl Workspace {
     /// Remove a file that was deleted from disk from the graph + index.
     pub fn remove_file(&mut self, rel_path: &str) -> Result<GraphDiff> {
         let path = RelativePath::new(rel_path);
+        self.clear_read_failure(rel_path);
 
         if !self.notes.contains_key(&path) {
             return Ok(GraphDiff::default());
@@ -979,7 +1236,7 @@ impl Workspace {
 
         let parent_dir = path.parent();
 
-        self.notes.remove(&path);
+        self.forget_file(&path);
         self.graph.remove_node(&path);
         self.index.remove_note(&path)?;
 
@@ -1003,16 +1260,9 @@ impl Workspace {
     }
 
     pub fn move_note(&mut self, old_path: &str, new_path: &str) -> Result<Vec<String>> {
-        self.ensure_not_ignored(new_path, false)?;
+        self.ensure_note_movable(old_path, new_path)?;
         let old_rp = RelativePath::new(old_path);
         let new_rp = RelativePath::new(new_path);
-
-        if !self.notes.contains_key(&old_rp) {
-            return Err(BrainMapError::FileNotFound(old_path.to_string()));
-        }
-        if self.notes.contains_key(&new_rp) {
-            return Err(BrainMapError::DuplicatePath(new_path.to_string()));
-        }
 
         let old_file = self.root.join(old_path);
         let new_file = self.root.join(new_path);
@@ -1039,6 +1289,7 @@ impl Workspace {
             .collect();
 
         for ref_path in &referencing {
+            self.stamps.remove(ref_path);
             let note = self.notes.get_mut(ref_path).unwrap();
             for link in &mut note.frontmatter.links {
                 if note.path.resolve_relative(&link.target) == old_rp {
@@ -1066,6 +1317,7 @@ impl Workspace {
             .cloned()
             .collect();
 
+        self.stamps.remove(&old_rp);
         let mut note = self.notes.remove(&old_rp).unwrap();
         // Rewrite the moved note's own outgoing link targets so they resolve
         // to the same absolute workspace paths from the new location.
@@ -1185,16 +1437,10 @@ impl Workspace {
     /// Rewrites backlinks in notes outside the folder, and outgoing links in notes
     /// inside the folder. Returns a `MoveFolderResult` with all affected paths.
     pub fn move_folder(&mut self, old_folder: &str, new_folder: &str) -> Result<MoveFolderResult> {
-        self.ensure_not_ignored(new_folder, true)?;
+        self.ensure_folder_movable(old_folder, new_folder)?;
         let old_dir = self.root.join(old_folder);
         let new_dir = self.root.join(new_folder);
 
-        if !old_dir.is_dir() {
-            return Err(BrainMapError::FileNotFound(old_folder.to_string()));
-        }
-        if new_dir.exists() {
-            return Err(BrainMapError::DuplicatePath(new_folder.to_string()));
-        }
         // Ensure parent of target exists
         if let Some(parent) = new_dir.parent() {
             std::fs::create_dir_all(parent)?;
@@ -1261,6 +1507,7 @@ impl Workspace {
 
         // Rewrite backlinks in external notes
         for (ref_path, rewrites) in &referencing {
+            self.stamps.remove(ref_path);
             let note = self.notes.get_mut(ref_path).unwrap();
             for link in &mut note.frontmatter.links {
                 let resolved = note.path.resolve_relative(&link.target);
@@ -1301,6 +1548,7 @@ impl Workspace {
         for (old_rp, new_rp) in &path_map {
             let (old_outgoing, old_incoming) = all_edges.get(old_rp).cloned().unwrap_or_default();
 
+            self.stamps.remove(old_rp);
             let mut note = self.notes.remove(old_rp).unwrap();
 
             // Rewrite the note's own outgoing link targets
@@ -1584,6 +1832,29 @@ impl Workspace {
     }
 }
 
+#[cfg(unix)]
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// False only when nothing exists at `path`, not even a broken symlink. An
+/// error while checking counts as existing.
+fn may_exist(path: &Path) -> bool {
+    !matches!(
+        std::fs::symlink_metadata(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+    )
+}
+
 fn file_mtime(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -1642,91 +1913,10 @@ fn find_workspace_root(start: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Walk the workspace for `.md` files, following symlinks.
-///
-/// Symlinks are followed via `WalkDir::follow_links(true)`, which uses dev/inode
-/// tracking to break cycles. When the same canonical file is reachable via
-/// multiple relative paths (e.g., an in-workspace symlink aliasing existing
-/// content), we keep one entry per canonical target. Tiebreak: shortest
-/// component count, then lexicographic.
-///
-/// Broken symlinks (target does not exist) are logged and skipped — they would
-/// otherwise produce phantom entries with no readable content. Other I/O errors
-/// from `canonicalize` (permission denied, etc.) are also logged and skipped.
-///
-/// Directories named in `ignore` are not descended into, whether real or
-/// symlinked. The root itself is never ignored.
-fn scan_md_files(root: &Path, ignore: &DirIgnore) -> Vec<PathBuf> {
-    use std::collections::HashMap as StdHashMap;
-
-    let mut canonical_to_entry: StdHashMap<PathBuf, PathBuf> = StdHashMap::new();
-
-    let walker = WalkDir::new(root)
-        .follow_links(true)
-        .into_iter()
-        .filter_entry(|e| {
-            !(e.depth() > 0 && e.file_type().is_dir() && ignore.is_ignored_dir_name(e.file_name()))
-        });
-
-    for entry_result in walker {
-        let entry = match entry_result {
-            Ok(e) => e,
-            Err(e) => {
-                warn!(error = %e, "scan_md_files: walkdir error (likely broken symlink)");
-                continue;
-            }
-        };
-
-        let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "md") {
-            continue;
-        }
-        if path.components().any(|c| c.as_os_str() == BRAINMAP_DIR) {
-            continue;
-        }
-
-        let canonical = match std::fs::canonicalize(path) {
-            Ok(c) => c,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                warn!(path = %path.display(), "scan_md_files: skipping broken symlink");
-                continue;
-            }
-            Err(e) => {
-                tracing::error!(path = %path.display(), error = %e, "scan_md_files: canonicalize failed");
-                continue;
-            }
-        };
-
-        let entry_path = path.to_path_buf();
-        match canonical_to_entry.get(&canonical) {
-            None => {
-                canonical_to_entry.insert(canonical, entry_path);
-            }
-            Some(existing) => {
-                if entry_is_preferred(&entry_path, existing) {
-                    canonical_to_entry.insert(canonical, entry_path);
-                }
-            }
-        }
-    }
-
-    canonical_to_entry.into_values().collect()
-}
-
-/// Returns true if `candidate` is preferred over `current` for the dedup tiebreak:
-/// shorter component count first, then lexicographic.
-fn entry_is_preferred(candidate: &Path, current: &Path) -> bool {
-    let c_len = candidate.components().count();
-    let e_len = current.components().count();
-    if c_len != e_len {
-        return c_len < e_len;
-    }
-    candidate < current
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::DirIgnore;
     use tempfile::TempDir;
 
     #[test]
@@ -2076,7 +2266,7 @@ Body.
         // Relative symlink so it survives if the temp dir is moved (it isn't, but cheap).
         std::os::unix::fs::symlink("Concepts", dir.path().join("Linked-Concepts")).unwrap();
 
-        let entries = scan_md_files(dir.path(), &default_ignore());
+        let entries = scan_md_files(dir.path(), &default_ignore()).files;
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().is_some_and(|e| e == "md"))
@@ -2096,7 +2286,7 @@ Body.
         // Symlink to a target that does not exist.
         std::os::unix::fs::symlink("does-not-exist.md", dir.path().join("dangling.md")).unwrap();
 
-        let entries = scan_md_files(dir.path(), &default_ignore());
+        let entries = scan_md_files(dir.path(), &default_ignore()).files;
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().is_some_and(|e| e == "md"))
@@ -2125,7 +2315,7 @@ Body.
         std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
 
         // If cycle detection were broken, this would never terminate.
-        let entries = scan_md_files(dir.path(), &default_ignore());
+        let entries = scan_md_files(dir.path(), &default_ignore()).files;
         let md_only: Vec<_> = entries
             .iter()
             .filter(|p| p.extension().is_some_and(|e| e == "md"))
@@ -2159,7 +2349,7 @@ Body.
         // Absolute target — outside the workspace.
         std::os::unix::fs::symlink(&external, workspace.join("Linked")).unwrap();
 
-        let entries = scan_md_files(&workspace, &default_ignore());
+        let entries = scan_md_files(&workspace, &default_ignore()).files;
         // The single canonical hit should map to the external file via the workspace path.
         assert_eq!(entries.len(), 1);
         // Whatever path was returned must canonicalize back to the external file.
@@ -2181,6 +2371,7 @@ Body.
 
     fn scanned_rel_paths(root: &Path, ignore: &DirIgnore) -> Vec<String> {
         let mut rels: Vec<String> = scan_md_files(root, ignore)
+            .files
             .iter()
             .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
             .collect();

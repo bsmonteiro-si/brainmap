@@ -36,6 +36,8 @@ On failure:
 
 Error codes match those defined in the [CLI specification](./03-cli-spec.md#error-behavior).
 
+The server loads the workspace once, at start. Files that could not be read then return `READ_FAILED` and are listed by `validate` until the server restarts.
+
 ## Tools vs Resources
 
 **Tools** are used for operations that require parameters, have side effects, or return computed results (e.g., creating a node, running a search, traversing the graph). **Resources** are used for simple, parameter-free reads of known data (e.g., reading a specific node's raw content, reading workspace configuration). When an agent needs to filter, mutate, or compute, use a tool. When it needs to read a known entity by URI, use a resource.

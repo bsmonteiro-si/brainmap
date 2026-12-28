@@ -36,6 +36,10 @@ export class TauriBridge implements BrainMapAPI {
     return invoke<WorkspaceInfo>("refresh_workspace");
   }
 
+  async retryReadFailures(): Promise<WorkspaceInfo> {
+    return invoke<WorkspaceInfo>("retry_read_failures");
+  }
+
   async getGraphTopology(): Promise<GraphTopology> {
     return invoke<GraphTopology>("get_graph_topology");
   }

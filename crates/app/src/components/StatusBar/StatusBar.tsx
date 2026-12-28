@@ -21,6 +21,7 @@ export function SegmentSwitcher({ compact }: { compact?: boolean } = {}) {
   const closeSegment = useWorkspaceStore((s) => s.closeSegment);
   const isLoading = useWorkspaceStore((s) => s.isLoading);
   const refreshSegment = useWorkspaceStore((s) => s.refreshSegment);
+  const openingPaths = useWorkspaceStore((s) => s.openingPaths);
   const activeSegmentId = useSegmentStore((s) => s.activeSegmentId);
   const segments = useSegmentStore((s) => s.segments);
   const openSegmentIds = useSegmentStore((s) => s.openSegmentIds);
@@ -52,6 +53,8 @@ export function SegmentSwitcher({ compact }: { compact?: boolean } = {}) {
 
   const activeSegment = segments.find((s) => s.id === activeSegmentId);
   const segmentName = activeSegment?.name ?? info.name;
+
+  const openingNames = segments.filter((s) => openingPaths.includes(s.path)).map((s) => s.name);
 
   const openSegments = openSegmentIds
     .map((id) => segments.find((s) => s.id === id))
@@ -189,6 +192,9 @@ export function SegmentSwitcher({ compact }: { compact?: boolean } = {}) {
           )}
         </div>
       )}
+      <span className="segment-switcher-opening" role="status">
+        {openingNames.length > 0 && `Opening ${openingNames.join(", ")}…`}
+      </span>
       <button
         className="status-bar-refresh"
         onClick={refreshSegment}

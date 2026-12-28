@@ -156,12 +156,12 @@ describe("MarkdownEditor, scroll position", () => {
   });
 
   it("does not carry the position to the same path in another workspace", () => {
-    useWorkspaceStore.setState({ info: { name: "One", root: "/one", node_count: 0, edge_count: 0 } });
+    useWorkspaceStore.setState({ info: { name: "One", root: "/one", node_count: 0, edge_count: 0, read_failures: [] } });
     const views: EditorView[] = [];
     render(editor("long.md", views));
     scrollDown(views[0]);
 
-    act(() => useWorkspaceStore.setState({ info: { name: "Two", root: "/two", node_count: 0, edge_count: 0 } }));
+    act(() => useWorkspaceStore.setState({ info: { name: "Two", root: "/two", node_count: 0, edge_count: 0, read_failures: [] } }));
 
     expect(views).toHaveLength(2);
     expect(scrollAnchorOf(views[1])).toEqual({ pos: 0, offset: 0 });

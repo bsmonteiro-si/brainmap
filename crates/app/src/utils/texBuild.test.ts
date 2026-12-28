@@ -31,7 +31,7 @@ vi.mock("./logger", () => ({
 
 const TEX_PATH = "book/main.tex";
 const WS_ROOT = "/ws";
-const WS_INFO = { name: "ws", root: WS_ROOT, node_count: 0, edge_count: 0 };
+const WS_INFO = { name: "ws", root: WS_ROOT, node_count: 0, edge_count: 0, read_failures: [] };
 const BUILD_RESULT = {
   pdf_path: "book/main.pdf",
   pdf_absolute_path: "/ws/book/main.pdf",

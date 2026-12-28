@@ -7,6 +7,11 @@ pub enum BrainMapError {
     #[error("file not found: {0}")]
     FileNotFound(String),
 
+    /// The file exists but its content could not be read, for example a cloud
+    /// file that could not be downloaded.
+    #[error("could not read {path}: {reason}")]
+    ReadFailed { path: String, reason: String },
+
     #[error("duplicate path: {0}")]
     DuplicatePath(String),
 
@@ -65,6 +70,7 @@ impl BrainMapError {
     pub fn error_code(&self) -> &str {
         match self {
             BrainMapError::FileNotFound(_) => "FILE_NOT_FOUND",
+            BrainMapError::ReadFailed { .. } => "READ_FAILED",
             BrainMapError::DuplicatePath(_) => "DUPLICATE_PATH",
             BrainMapError::InvalidYaml(_) => "INVALID_YAML",
             BrainMapError::BrokenLinkTarget { .. } => "BROKEN_LINK_TARGET",

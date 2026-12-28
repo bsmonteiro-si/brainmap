@@ -21,7 +21,7 @@
 - [Rename re-open saves dirty buffer to the old path](rename-reopen-saves-dirty-buffer-to-old-path.md) — a still-dirty plain file is recreated at its old path after a move; edit survives in the tab stash (editor, bug)
 - [Save during segment switch targets the other segment](save-during-segment-switch-targets-other-segment.md) — writes use a relative path resolved against the backend's active root; one-IPC window (editor, unverified)
 - [File tree: lazy per-directory listing](file-tree-lazy-directory-listing.md) — tree is built from a flat list of every path (39,853 on the dissertation workspace); load children on expand instead (files, perf)
-- [Workspace open reads every `.md` in full](workspace-open-reads-every-md.md) — 3,945 files read to find 311 notes; first open after reboot takes 89 to 270 s on a OneDrive folder; read errors become FILE_NOT_FOUND (core, perf)
+- [Workspace load follow-ups](workspace-load-follow-ups.md): refresh holds the slot lock, invalid YAML from outside is overwritten by the next save, sequential reads, broken-symlink log noise (core, tauri)
 - [Workspace open walks the tree three times](workspace-open-walks-tree-three-times.md) — files, symlinks and watcher map each walk; list commands hold the slot lock while walking (tauri, perf)
 - [Canvas file drawer uses HTML5 drag](canvas-file-drawer-uses-html5-drag.md) — Tauri intercepts native drags, so dropping a file on the canvas should fail on macOS (canvas, bug, not tried in the app)
 - [Canvas file node scans `workspaceFiles` in a selector](canvas-file-node-workspacefiles-selector.md) — `includes` over the whole list per file node on every store update (canvas, perf)

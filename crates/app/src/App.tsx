@@ -1,7 +1,7 @@
-import { useEffect, useCallback, useRef } from "react";
-import { useWorkspaceStore } from "./stores/workspaceStore";
+import { useEffect, useCallback } from "react";
+import { markSegmentOutdated, useWorkspaceStore } from "./stores/workspaceStore";
 import { useGraphStore } from "./stores/graphStore";
-import { useEditorStore } from "./stores/editorStore";
+import { isSegmentSwapInProgress, useEditorStore } from "./stores/editorStore";
 import { useUIStore } from "./stores/uiStore";
 import { useUndoStore } from "./stores/undoStore";
 import { useNavigationStore } from "./stores/navigationStore";
@@ -9,7 +9,7 @@ import { useSegmentStore } from "./stores/segmentStore";
 import { useAutoSave } from "./hooks/useAutoSave";
 import { useHomeAutoFocus } from "./hooks/useHomeAutoFocus";
 import { useTabStore, isUntitledTab } from "./stores/tabStore";
-import { closeTabAndNavigateNext } from "./stores/tabActions";
+import { closeTabAndNavigateNext, saveAndCloseTab } from "./stores/tabActions";
 import { promptUnsavedChanges } from "./stores/unsavedChangesPrompt";
 import { hasDirtyUntitledTabs, applyEventToSnapshot } from "./stores/segmentStateCache";
 import { listen } from "@tauri-apps/api/event";
@@ -32,7 +32,6 @@ import "./App.css";
 
 function App() {
   const info = useWorkspaceStore((s) => s.info);
-  const loadTopology = useGraphStore((s) => s.loadTopology);
   const applyEvent = useGraphStore((s) => s.applyEvent);
   const commandPaletteOpen = useUIStore((s) => s.commandPaletteOpen);
   const createNoteDialogOpen = useUIStore((s) => s.createNoteDialogOpen);
@@ -62,15 +61,20 @@ function App() {
   const italicTint = useUIStore((s) => s.italicTint);
   const arrowColor = useUIStore((s) => s.arrowColor);
 
-  // Subscribe to workspace events for live updates
+  // Subscribe to workspace events for live updates. Not on every change of
+  // `info`: events that arrive while the listener is replaced are lost.
+  const hasWorkspace = info !== null;
   useEffect(() => {
-    if (!info) return;
+    if (!hasWorkspace) return;
 
     let unsubscribe: (() => void) | undefined;
     getAPI().then((api) => {
       unsubscribe = api.onEvent((event) => {
-        // Skip events during segment switch to prevent cross-segment state corruption
-        if (useWorkspaceStore.getState().switchInProgress) return;
+        // While one segment replaces another, an event has no store to go to
+        if (isSegmentSwapInProgress()) {
+          if (event.workspace_root) markSegmentOutdated(event.workspace_root);
+          return;
+        }
 
         // Route event by workspace_root
         const eventRoot = event.workspace_root;
@@ -83,6 +87,11 @@ function App() {
           if (segment) {
             applyEventToSnapshot(segment.id, event);
           }
+          return;
+        }
+
+        if (event.type === "read-failures-changed") {
+          useWorkspaceStore.getState().setReadFailures(event.read_failures);
           return;
         }
 
@@ -141,18 +150,7 @@ function App() {
     });
 
     return () => unsubscribe?.();
-  }, [info, applyEvent]);
-
-  // Load graph topology after initial workspace open (from SegmentPicker).
-  // Segment switches handle topology loading internally via switchSegment.
-  const prevInfoRef = useRef<typeof info>(null);
-  useEffect(() => {
-    const wasNull = prevInfoRef.current === null;
-    prevInfoRef.current = info;
-    if (info && wasNull) {
-      loadTopology();
-    }
-  }, [info, loadTopology]);
+  }, [hasWorkspace, applyEvent]);
 
   // Keyboard shortcuts
   const handleKeyDown = useCallback(
@@ -195,14 +193,7 @@ function App() {
         }
 
         // Regular tab
-        const editor = useEditorStore.getState();
-        if (editor.isDirty) {
-          editor.saveNote().then(() => {
-            closeTabAndNavigateNext(closingId);
-          });
-        } else {
-          closeTabAndNavigateNext(closingId);
-        }
+        saveAndCloseTab(closingId);
       }
       if (isMod && e.key === "p") {
         e.preventDefault();

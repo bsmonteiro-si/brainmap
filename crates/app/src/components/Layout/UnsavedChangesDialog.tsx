@@ -6,6 +6,7 @@ export function UnsavedChangesDialog() {
   const tabId = useUIStore((s) => s.unsavedChangesTabId);
   const tab = useTabStore((s) => tabId ? s.tabs.find((t) => t.id === tabId) : undefined);
   const title = tab?.title ?? "Untitled";
+  const unsavableFiles = useUIStore((s) => s.unsavableFiles);
 
   const overlayStyle: React.CSSProperties = {
     position: "fixed",
@@ -50,22 +51,37 @@ export function UnsavedChangesDialog() {
   return (
     <div style={overlayStyle} onClick={(e) => { if (e.target === e.currentTarget) resolveUnsavedChanges("cancel"); }}>
       <div style={boxStyle}>
-        <p style={{ fontSize: 14, color: "var(--text-primary)", margin: 0 }}>
-          Do you want to save the changes you made to <strong>{title}</strong>?
-        </p>
-        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>
-          Your changes will be lost if you don't save them.
-        </p>
+        {unsavableFiles ? (
+          <>
+            <p style={{ fontSize: 14, color: "var(--text-primary)", margin: 0, overflowWrap: "anywhere" }}>
+              These edits could not be saved: <strong>{unsavableFiles.join(", ")}</strong>
+            </p>
+            <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>
+              If you close now, they are lost.
+            </p>
+          </>
+        ) : (
+          <>
+            <p style={{ fontSize: 14, color: "var(--text-primary)", margin: 0 }}>
+              Do you want to save the changes you made to <strong>{title}</strong>?
+            </p>
+            <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>
+              Your changes will be lost if you don't save them.
+            </p>
+          </>
+        )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
           <button style={btnStyle} onClick={() => resolveUnsavedChanges("discard")}>
-            Don't Save
+            {unsavableFiles ? "Discard Edits" : "Don't Save"}
           </button>
           <button style={btnStyle} onClick={() => resolveUnsavedChanges("cancel")}>
             Cancel
           </button>
-          <button style={btnPrimaryStyle} onClick={() => resolveUnsavedChanges("save")}>
-            Save
-          </button>
+          {!unsavableFiles && (
+            <button style={btnPrimaryStyle} onClick={() => resolveUnsavedChanges("save")}>
+              Save
+            </button>
+          )}
         </div>
       </div>
     </div>

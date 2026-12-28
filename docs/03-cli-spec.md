@@ -474,7 +474,8 @@ All commands return exit code `0` on success and a non-zero code on failure. Whe
 | Error Code | Trigger | Behavior |
 |------------|---------|----------|
 | `FILE_NOT_FOUND` | `node read`, `node update`, `node delete`, `node move` with a path that does not exist | Exit 1. Message: `Node not found: <path>` |
-| `DUPLICATE_PATH` | `node create` with a path that already exists | Exit 1. Message: `Node already exists: <path>`. No overwrite. |
+| `READ_FAILED` | Reading or changing a note whose file exists but could not be read (cloud file not downloaded, no permission) | Exit 1. Message: `could not read <path>: <reason>`. The file is left as it is. `validate` lists every such file. |
+| `DUPLICATE_PATH` | `node create` with a path that already exists, as a note or as any other file | Exit 1. Message: `Node already exists: <path>`. No overwrite. |
 | `INVALID_YAML` | Any command that reads a file with malformed YAML frontmatter | Exit 1. Message: `Invalid YAML frontmatter in <path>: <parse error>`. The file is skipped; other files continue processing where applicable. |
 | `BROKEN_LINK_TARGET` | `link create` with a source or target that does not exist | Exit 1. Message: `Link target not found: <path>`. No dangling links created. |
 | `DUPLICATE_LINK` | `link create` with a source, target, and relationship that already exists | Exit 1. Message: `Link already exists: <source> —<relationship>→ <target>` |

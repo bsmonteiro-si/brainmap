@@ -2504,6 +2504,50 @@ body {
   cursor: pointer;
 }
 
+.read-failure-banner {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: var(--warning);
+  color: #1a1a1a;
+  font-size: var(--ui-font-size);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.read-failure-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.read-failure-details summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.read-failure-details ul {
+  margin: 4px 0;
+  padding-left: 20px;
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.read-failure-banner button {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: inherit;
+  border: 1px solid rgba(0,0,0,0.2);
+  border-radius: 4px;
+  background: rgba(255,255,255,0.3);
+  cursor: pointer;
+}
+
+.read-failure-banner button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .dirty-indicator {
   color: var(--warning);
   font-size: 10px;
@@ -5284,18 +5328,6 @@ body.dragging-active {
   color: var(--accent);
 }
 
-/* Notice banner */
-.sp-notice {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 6px;
-  padding: 10px 14px;
-  font-size: 13px;
-  color: var(--text-primary);
-  max-width: 860px;
-  width: 100%;
-}
-
 /* Create view */
 .sp-root--create {
   justify-content: flex-start;
@@ -5455,6 +5487,12 @@ body.dragging-active {
 
 .segment-switcher-name {
   font-weight: 500;
+}
+
+.segment-switcher-opening {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .segment-switcher-dropdown {

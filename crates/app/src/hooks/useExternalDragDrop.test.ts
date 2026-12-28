@@ -41,7 +41,7 @@ describe("importFilesViaDialog", () => {
     mockApi.importFiles.mockClear();
     mockApi.importFiles.mockResolvedValue({ imported: ["test.txt"], failed: [] });
     mockOpen.mockClear();
-    useWorkspaceStore.setState({ info: { name: "test", root: "/tmp/ws", node_count: 0, edge_count: 0 } });
+    useWorkspaceStore.setState({ info: { name: "test", root: "/tmp/ws", node_count: 0, edge_count: 0, read_failures: [] } });
     useUndoStore.setState({ toastMessage: null, toastKey: 0 });
   });
 
@@ -118,7 +118,7 @@ describe("useExternalDragDrop", () => {
     mockUnlisten.mockClear();
     mockApi.importFiles.mockClear();
     mockApi.importFiles.mockResolvedValue({ imported: ["test.txt"], failed: [] });
-    useWorkspaceStore.setState({ info: { name: "test", root: "/tmp/ws", node_count: 0, edge_count: 0 } });
+    useWorkspaceStore.setState({ info: { name: "test", root: "/tmp/ws", node_count: 0, edge_count: 0, read_failures: [] } });
     useUndoStore.setState({ toastMessage: null, toastKey: 0 });
   });
 

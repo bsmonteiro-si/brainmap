@@ -4,9 +4,10 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import type { NodeDto } from "../../api/types";
 
 const mockMoveNote = vi.fn();
+const mockMovePlainFile = vi.fn();
 
 vi.mock("../../api/bridge", () => ({
-  getAPI: () => Promise.resolve({ moveNote: mockMoveNote }),
+  getAPI: () => Promise.resolve({ moveNote: mockMoveNote, movePlainFile: mockMovePlainFile }),
 }));
 
 vi.mock("../../api/pickFolder", () => ({
@@ -20,6 +21,7 @@ vi.mock("../../utils/logger", () => ({
 import { MoveToDialog } from "./MoveToDialog";
 import { useGraphStore } from "../../stores/graphStore";
 import { useUIStore } from "../../stores/uiStore";
+import { useEditorStore } from "../../stores/editorStore";
 
 function folderNode(path: string): NodeDto {
   return { path, title: path, note_type: "folder", tags: null, modified: null, summary: null };
@@ -68,6 +70,23 @@ describe("MoveToDialog", () => {
       useUIStore.getState().openMoveDialog({ path: "experiments/run-1/out.log", isFolder: false });
     });
     expect(screen.queryByText(/disk full/)).toBeNull();
+  });
+
+  it("does not move a file whose edits cannot be saved", async () => {
+    const saveNote = vi.fn().mockResolvedValue(false);
+    useEditorStore.setState({
+      activePlainFile: { path: "experiments/run-1/out.log", body: "", binary: false },
+      isDirty: true,
+      saveNote,
+    });
+    useUIStore.getState().openMoveDialog({ path: "experiments/run-1/out.log", isFolder: false });
+    render(<MoveToDialog />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+
+    await waitFor(() => expect(screen.getByText(/could not be saved/)).toBeTruthy());
+    expect(mockMovePlainFile).not.toHaveBeenCalled();
+    useEditorStore.setState({ activePlainFile: null, isDirty: false });
   });
 
   it("lists folders from folder nodes and from the file list", () => {

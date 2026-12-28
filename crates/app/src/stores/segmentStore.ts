@@ -121,6 +121,7 @@ export const useSegmentStore = create<SegmentStore>((set, get) => ({
     syncDockMenu(next);
     set({
       segments: next,
+      openSegmentIds: get().openSegmentIds.filter((openId) => openId !== id),
       activeSegmentId: activeSegmentId === id ? null : activeSegmentId,
     });
   },

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useTabStore } from "../../stores/tabStore";
-import { closeTabAndNavigateNext, closeAllTabsWithSave, closeTabsToRightWithSave } from "../../stores/tabActions";
+import { closeTabAndNavigateNext, saveAndCloseTab, closeAllTabsWithSave, closeTabsToRightWithSave } from "../../stores/tabActions";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGraphStore } from "../../stores/graphStore";
 import { useUIStore } from "../../stores/uiStore";
@@ -248,14 +248,7 @@ export function TabBar() {
     }
 
     // Regular tab — save if active and dirty, then close
-    const editor = useEditorStore.getState();
-    if (tabStore.activeTabId === id && editor.isDirty) {
-      editor.saveNote().then(() => {
-        closeTabAndNavigateNext(id);
-      });
-    } else {
-      closeTabAndNavigateNext(id);
-    }
+    saveAndCloseTab(id);
   };
 
   // Double-click on a tab toggles editor focus mode, like the ⤢ button in the

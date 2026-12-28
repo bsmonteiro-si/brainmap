@@ -27,6 +27,7 @@ export class MockBridge implements BrainMapAPI {
       root: "/mock/seed",
       node_count: mockState.notes.size,
       edge_count: mockState.edges.length,
+      read_failures: [],
     };
   }
 
@@ -37,6 +38,7 @@ export class MockBridge implements BrainMapAPI {
       root: "/mock/seed",
       node_count: mockState.notes.size,
       edge_count: mockState.edges.length,
+      read_failures: [],
     };
   }
 
@@ -51,7 +53,12 @@ export class MockBridge implements BrainMapAPI {
       root: "/mock/seed",
       node_count: mockState.notes.size,
       edge_count: mockState.edges.length,
+      read_failures: [],
     };
+  }
+
+  async retryReadFailures(): Promise<WorkspaceInfo> {
+    return this.refreshWorkspace();
   }
 
   async getGraphTopology(): Promise<GraphTopology> {

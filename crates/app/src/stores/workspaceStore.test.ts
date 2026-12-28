@@ -22,7 +22,7 @@ describe("refreshSegment", () => {
     mockApi.listWorkspaceSymlinks.mockResolvedValue([]);
     // Reset stores to a known state
     useWorkspaceStore.setState({
-      info: { name: "Test", root: "/test", node_count: 5, edge_count: 3 },
+      info: { name: "Test", root: "/test", node_count: 5, edge_count: 3, read_failures: [] },
       stats: { node_count: 5, edge_count: 3, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 },
       isLoading: false,
       error: null,
@@ -37,6 +37,7 @@ describe("refreshSegment", () => {
       root: "/test",
       node_count: 10,
       edge_count: 7,
+      read_failures: [],
     });
     mockApi.getStats.mockResolvedValue({
       node_count: 10,
@@ -98,7 +99,7 @@ describe("refreshSegment", () => {
 
   it("calls markExternalChange after loadTopology to refresh editor content", async () => {
     mockApi.refreshWorkspace.mockResolvedValue({
-      name: "Test", root: "/test", node_count: 10, edge_count: 7,
+      name: "Test", root: "/test", node_count: 10, edge_count: 7, read_failures: [],
     });
     mockApi.getStats.mockResolvedValue({
       node_count: 10, edge_count: 7, tag_count: 2, type_counts: {},

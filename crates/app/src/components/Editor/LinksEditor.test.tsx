@@ -208,7 +208,7 @@ describe("LinksEditor", () => {
     fireEvent.click(removeButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText("Failed to remove link")).toBeDefined();
+      expect(screen.getByText(/^Failed to remove link: /)).toBeDefined();
     });
   });
 
@@ -222,7 +222,7 @@ describe("LinksEditor", () => {
     fireEvent.click(screen.getByText("+"));
 
     await waitFor(() => {
-      expect(screen.getByText("Failed to add link")).toBeDefined();
+      expect(screen.getByText(/^Failed to add link: /)).toBeDefined();
     });
   });
 

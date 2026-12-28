@@ -121,7 +121,9 @@ Tauri v2 does NOT expose `window.__TAURI__`. The IPC bridge is at `window.__TAUR
 window.__TAURI__.core.invoke('open_workspace', { root: path })
 
 // Correct (Tauri v2):
-window.__TAURI_INTERNALS__.invoke('open_workspace', { root: path })
+window.__TAURI_INTERNALS__.invoke('open_workspace', { path })
+// Loading does not make it the active workspace:
+window.__TAURI_INTERNALS__.invoke('switch_workspace', { root: path })
 ```
 
 For the full app API (stores, actions), import from the Vite module graph instead:

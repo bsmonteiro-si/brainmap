@@ -5,7 +5,10 @@ import { useTabStore } from "./tabStore";
 import { useGraphStore } from "./graphStore";
 import { useNavigationStore } from "./navigationStore";
 import { useUndoStore } from "./undoStore";
-import { closeTabAndNavigateNext, closeAllTabsWithSave, closeTabsToRightWithSave } from "./tabActions";
+import { closeTabAndNavigateNext, saveAndCloseTab, closeAllTabsWithSave, closeTabsToRightWithSave } from "./tabActions";
+import { useUIStore } from "./uiStore";
+import { useSegmentStore } from "./segmentStore";
+import { resolveUnsavedChanges } from "./unsavedChangesPrompt";
 import { useAutoSave } from "../hooks/useAutoSave";
 
 // Real editorStore, tabStore and graphStore with a mocked API bridge: these
@@ -770,5 +773,260 @@ describe("renaming the open note while its buffer is dirty", () => {
     expect(editor.activeNote?.path).toBe(renamed);
     expect(editor.editedBody).toBe("unsaved edit");
     expect(editor.isDirty).toBe(true);
+  });
+});
+
+describe("edits that cannot be saved", () => {
+  beforeEach(async () => {
+    mockApi.readNote.mockImplementation(async (p: string) => NOTES[p]);
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+    await useEditorStore.getState().openNote(NOTE_PATH);
+    useEditorStore.getState().updateContent(DRAFT);
+    mockApi.updateNote.mockRejectedValue(new Error("could not read the file"));
+    mockApi.writeRawNote.mockRejectedValue(new Error("could not read the file"));
+    mockApi.updateNote.mockClear();
+    mockApi.writeRawNote.mockClear();
+    useUndoStore.setState({ toastMessage: null });
+  });
+
+  async function answerPrompt(action: "discard" | "cancel") {
+    await vi.waitFor(() => expect(useUIStore.getState().unsavableFiles).toEqual(["Chapter II"]));
+    resolveUnsavedChanges(action);
+  }
+
+  const closers: [string, () => Promise<void>][] = [
+    ["the tab", () => saveAndCloseTab(NOTE_PATH)],
+    ["all tabs", () => closeAllTabsWithSave()],
+    ["the tabs to the right", () => closeTabsToRightWithSave(OTHER_NOTE_PATH)],
+  ];
+
+  it.each(closers)("are kept when closing %s is cancelled", async (_name, close) => {
+    const closing = close();
+    await answerPrompt("cancel");
+    await closing;
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)).toBeDefined();
+    expect(useEditorStore.getState().editedBody).toBe(DRAFT);
+    expect(useUndoStore.getState().toastMessage).toContain("could not read the file");
+  });
+
+  it.each(closers)("are dropped, and not saved again, when closing %s is confirmed", async (_name, close) => {
+    const closing = close();
+    await answerPrompt("discard");
+    const attempts = mockApi.updateNote.mock.calls.length;
+    await closing;
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)).toBeUndefined();
+    expect(mockApi.updateNote).toHaveBeenCalledTimes(attempts);
+  });
+
+  it("are asked about when their tab is closed from another one", async () => {
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+
+    const closing = saveAndCloseTab(NOTE_PATH);
+    await answerPrompt("cancel");
+    await closing;
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)?.editedBody).toBe(DRAFT);
+  });
+
+  it("keep the edit view instead of showing the raw file without them", async () => {
+    useEditorStore.getState().setViewMode("raw");
+    await vi.waitFor(() => expect(useUndoStore.getState().toastMessage).toContain("was not saved"));
+
+    expect(useEditorStore.getState().viewMode).toBe("edit");
+    expect(useEditorStore.getState().editedBody).toBe(DRAFT);
+  });
+
+  it("survive in the raw view when it is left and when another tab is opened", async () => {
+    useEditorStore.setState({ editedBody: null, viewMode: "raw", rawContent: DRAFT, _rawDirty: true, isDirty: true });
+
+    useEditorStore.getState().setViewMode("edit");
+    await vi.waitFor(() => expect(mockApi.writeRawNote).toHaveBeenCalled());
+    expect(useEditorStore.getState().viewMode).toBe("raw");
+
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+    await useEditorStore.getState().openNote(NOTE_PATH);
+    expect(useEditorStore.getState().rawContent).toBe(DRAFT);
+    expect(useEditorStore.getState()._rawDirty).toBe(true);
+  });
+
+  it("are reported once per reason by auto-save, and again after a save that worked", async () => {
+    const save = () => useEditorStore.getState().saveNote({ background: true });
+    const toastKey = () => useUndoStore.getState().toastKey;
+    mockApi.updateNote.mockResolvedValueOnce(undefined);
+    await save();
+    useEditorStore.getState().updateContent(DRAFT);
+    const before = toastKey();
+
+    await save();
+    expect(useUndoStore.getState().toastMessage).toContain("could not read the file");
+    await save();
+    expect(toastKey()).toBe(before + 1);
+
+    mockApi.updateNote.mockResolvedValueOnce(undefined);
+    await save();
+    useEditorStore.getState().updateContent("more");
+    await save();
+    expect(toastKey()).toBe(before + 2);
+  });
+
+  it("include raw text typed while a save runs, when its tab is left", async () => {
+    const save = deferred<undefined>();
+    mockApi.writeRawNote.mockReturnValueOnce(save.promise);
+    const raw = (text: string) =>
+      useEditorStore.setState({ editedBody: null, viewMode: "raw", rawContent: text, _rawDirty: true, isDirty: true });
+    raw("one");
+    const saving = useEditorStore.getState().saveNote();
+    await vi.waitFor(() => expect(mockApi.writeRawNote).toHaveBeenCalled());
+    raw("one two");
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+
+    save.resolve(undefined);
+    await saving;
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)).toMatchObject({ isDirty: true, rawEdits: "one two" });
+  });
+
+  it("are not dropped by a view change while their save runs and then fails", async () => {
+    const save = deferred<undefined>();
+    mockApi.updateNote.mockReturnValueOnce(save.promise);
+    const saving = useEditorStore.getState().saveNote();
+    useEditorStore.getState().setViewMode("raw");
+
+    save.reject(new Error("timed out"));
+    await saving;
+    await vi.waitFor(() => expect(mockApi.updateNote).toHaveBeenCalledTimes(2));
+
+    expect(useEditorStore.getState().viewMode).toBe("edit");
+    expect(useEditorStore.getState().editedBody).toBe(DRAFT);
+  });
+
+  it("are not asked about when a save still running succeeds", async () => {
+    const save = deferred<undefined>();
+    mockApi.updateNote.mockReturnValueOnce(save.promise);
+    const saving = useEditorStore.getState().saveNote();
+    await vi.waitFor(() => expect(mockApi.updateNote).toHaveBeenCalled());
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+
+    const closing = saveAndCloseTab(NOTE_PATH);
+    save.resolve(undefined);
+    await saving;
+    await vi.advanceTimersByTimeAsync(100);
+    await closing;
+
+    expect(useUIStore.getState().unsavableFiles).toBeNull();
+    expect(useTabStore.getState().getTab(NOTE_PATH)).toBeUndefined();
+  });
+
+  it("of another tab, opened while the prompt was coming, are not discarded", async () => {
+    const save = deferred<undefined>();
+    mockApi.updateNote.mockReturnValueOnce(save.promise);
+    const closing = saveAndCloseTab(NOTE_PATH);
+    await vi.waitFor(() => expect(mockApi.updateNote).toHaveBeenCalled());
+    await useEditorStore.getState().openNote(OTHER_NOTE_PATH);
+    useEditorStore.getState().updateContent("typed in the other note");
+    save.reject(new Error("timed out"));
+    await answerPrompt("discard");
+    await closing;
+
+    expect(useTabStore.getState().getTab(NOTE_PATH)).toBeUndefined();
+    expect(useEditorStore.getState().editedBody).toBe("typed in the other note");
+  });
+
+  it("typed in a plain file's raw view while it is saved stay in it", async () => {
+    mockApi.readPlainFile.mockResolvedValue({ path: PLAIN_PATH, body: PLAIN_BODY, binary: false });
+    await useEditorStore.getState().openPlainFile(PLAIN_PATH);
+    const save = deferred<undefined>();
+    mockApi.writePlainFile.mockReturnValueOnce(save.promise);
+    useEditorStore.setState({ viewMode: "raw" });
+    useEditorStore.getState().updateRawContent("one");
+    const saving = useEditorStore.getState().saveNote();
+    useEditorStore.getState().updateRawContent("one two");
+
+    save.resolve(undefined);
+    await saving;
+
+    expect(useEditorStore.getState()).toMatchObject({ rawContent: "one two", _rawDirty: true, isDirty: true });
+  });
+
+  it("typed in an untitled tab's raw view are its body", () => {
+    useEditorStore.setState({ activeNote: null, isUntitledTab: true, untitledTabId: "u", viewMode: "raw", editedBody: "one", isDirty: true });
+
+    useEditorStore.getState().updateRawContent("one two");
+    useEditorStore.getState().setViewMode("edit");
+
+    expect(useEditorStore.getState()).toMatchObject({ viewMode: "edit", editedBody: "one two", isDirty: true });
+  });
+
+  it("are not saved by auto-save while the user decides about them", async () => {
+    const { unmount } = renderHook(() => useAutoSave());
+    useUIStore.getState().openDiscardEditsDialog(["Chapter II"]);
+    useEditorStore.getState().updateContent("later");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mockApi.updateNote).not.toHaveBeenCalled();
+
+    useUIStore.getState().closeUnsavedChangesDialog();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(mockApi.updateNote).toHaveBeenCalled();
+    unmount();
+  });
+
+  it("in another segment are not touched by a close that was waiting", async () => {
+    const save = deferred<undefined>();
+    mockApi.updateNote.mockReturnValueOnce(save.promise);
+    useSegmentStore.setState({ activeSegmentId: "a" });
+    const closing = closeAllTabsWithSave();
+    await vi.waitFor(() => expect(mockApi.updateNote).toHaveBeenCalled());
+
+    useSegmentStore.setState({ activeSegmentId: "b" });
+    save.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(100);
+    await closing;
+
+    expect(useTabStore.getState().tabs).toHaveLength(2);
+    useSegmentStore.setState({ activeSegmentId: null });
+  });
+
+  it("in a tab opened while all tabs were closing stay", async () => {
+    const save = deferred<undefined>();
+    mockApi.updateNote.mockReturnValueOnce(save.promise);
+    const closing = closeAllTabsWithSave();
+    await vi.waitFor(() => expect(mockApi.updateNote).toHaveBeenCalled());
+    const untitled = await useEditorStore.getState().openUntitledTab();
+    useEditorStore.getState().updateContent("new idea");
+
+    save.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(100);
+    await closing;
+
+    expect(useTabStore.getState().tabs.map((t) => t.id)).toEqual([untitled]);
+    expect(useEditorStore.getState().editedBody).toBe("new idea");
+  });
+
+  it("in raw mode stay when raw mode is chosen again", () => {
+    useEditorStore.setState({ editedBody: null, viewMode: "raw", rawContent: DRAFT, _rawDirty: true, isDirty: true });
+
+    useEditorStore.getState().setViewMode("raw");
+
+    expect(useEditorStore.getState()).toMatchObject({ rawContent: DRAFT, _rawDirty: true });
+  });
+
+  it("only delay the last view that was chosen", async () => {
+    mockApi.updateNote.mockReset();
+    mockApi.updateNote.mockResolvedValue(undefined);
+    useEditorStore.getState().setViewMode("raw");
+    useEditorStore.getState().setViewMode("preview");
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(useEditorStore.getState().viewMode).toBe("preview");
+  });
+
+  it("include those of a note whose title is empty", async () => {
+    useEditorStore.getState().updateFrontmatter({ title: " " });
+
+    expect(await useEditorStore.getState().saveNote()).toBe(false);
+
+    expect(useUndoStore.getState().toastMessage).toContain("title is empty");
   });
 });

@@ -8,8 +8,11 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, warn};
 
 use brainmap_core::config::DirIgnore;
+use brainmap_core::load::file_exists;
 use brainmap_core::model::{Edge, EdgeKind, NodeData, RelativePath};
 
+use crate::dto::ReadFailureDto;
+use crate::handlers;
 use crate::state::AppState;
 
 /// Payload emitted to the frontend when the graph topology changes.
@@ -116,6 +119,29 @@ pub(crate) fn emit_files_changed_event(
     };
     if let Err(e) = app.emit("brainmap://workspace-event", payload) {
         error!(error = %e, root = %workspace_root, "failed to emit files-changed event");
+    }
+}
+
+/// Emit the full list of files that could not be read, after it changed.
+fn emit_read_failures_event(
+    app: &AppHandle,
+    workspace_root: &str,
+    read_failures: Vec<ReadFailureDto>,
+) {
+    #[derive(Serialize, Clone)]
+    struct ReadFailuresChangedPayload {
+        #[serde(rename = "type")]
+        event_type: &'static str,
+        workspace_root: String,
+        read_failures: Vec<ReadFailureDto>,
+    }
+    let payload = ReadFailuresChangedPayload {
+        event_type: "read-failures-changed",
+        workspace_root: workspace_root.to_string(),
+        read_failures,
+    };
+    if let Err(e) = app.emit("brainmap://workspace-event", payload) {
+        error!(error = %e, root = %workspace_root, "failed to emit read-failures-changed event");
     }
 }
 
@@ -313,12 +339,17 @@ async fn process_md_change(app: &AppHandle, root_key: &str, path: PathBuf) {
     let rel_path = RelativePath::new(&rel.to_string_lossy().replace('\\', "/"));
     let rel_path_str = rel_path.as_str().to_string();
 
-    let path_exists = path.exists();
-    let path_is_known = state
+    // A check that fails is not a removal: the cloud provider may not answer.
+    let path_exists = file_exists(&path).unwrap_or(true);
+    let (path_is_known, failures_before) = state
         .with_slot(root_key, |slot| {
-            Ok(slot.workspace.notes.contains_key(&rel_path))
+            let ws = &slot.workspace;
+            Ok((
+                ws.notes.contains_key(&rel_path),
+                handlers::read_failures(ws),
+            ))
         })
-        .unwrap_or(false);
+        .unwrap_or_default();
 
     let diff_result = if path_exists && path_is_known {
         state.with_slot_mut(root_key, |slot| {
@@ -339,6 +370,15 @@ async fn process_md_change(app: &AppHandle, root_key: &str, path: PathBuf) {
                 .map_err(|e| e.to_string())
         })
     };
+
+    let failures = state
+        .with_slot(root_key, |slot| {
+            Ok(handlers::read_failures(&slot.workspace))
+        })
+        .unwrap_or_default();
+    if failures != failures_before {
+        emit_read_failures_event(app, root_key, failures);
+    }
 
     let diff = match diff_result {
         Ok(d) => d,

@@ -36,6 +36,24 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 
 ---
 
+## READ_FAILED
+
+**Rust variant:** `BrainMapError::ReadFailed { path, reason }`
+
+**Cause:** The file exists but its content could not be read: a cloud file that did not download (`Operation timed out`), missing permission, or a note that is not valid UTF-8. Also returned by operations that would write over such a file, because the workspace does not know what it holds.
+
+**Data:** `path` is relative to the workspace. It is a directory when the directory could not be listed. `reason` is the operating system's message.
+
+**AI action:**
+1. Do not recreate the note and do not write the file by other means: its content is intact and unread.
+2. For a cloud folder, check that its app (OneDrive, iCloud) is running and signed in, then read the file directly to confirm it downloads.
+3. Load it again: "Try again" in the app's banner, any new CLI command, or a restart of the MCP server, which loads the workspace once.
+4. `validate` lists every file in this state.
+
+**Example:** `could not read literature/book/note.md: Operation timed out (os error 60)` with OneDrive closed. Fix: open OneDrive, then "Try again".
+
+---
+
 ## DUPLICATE_PATH
 
 **Rust variant:** `BrainMapError::DuplicatePath(String)`

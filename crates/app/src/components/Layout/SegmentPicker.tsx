@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useSegmentStore, type Segment } from "../../stores/segmentStore";
+import { openFolderAsSegment, openSegmentByPath } from "../../stores/segmentActions";
 import { pickFolder } from "../../api/pickFolder";
 
 type View = "home" | "create";
@@ -21,12 +22,6 @@ function formatRelativeTime(isoString: string): string {
   const months = Math.round(days / 30);
   if (months < 12) return rtf.format(-months, "month");
   return rtf.format(-Math.round(months / 12), "year");
-}
-
-/** Derive a segment name from an absolute folder path. */
-function nameFromPath(path: string): string {
-  const basename = path.split("/").filter(Boolean).pop();
-  return basename || path;
 }
 
 interface SegmentCardProps {
@@ -73,37 +68,20 @@ export function SegmentPicker() {
   const [formPath, setFormPath] = useState("");
   const [formName, setFormName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
-  const [openingId, setOpeningId] = useState<string | null>(null);
-  const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
+  const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
 
-  const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
+  // In the store because a load outlives this screen, which unmounts whenever
+  // a segment is shown.
+  const openingPaths = useWorkspaceStore((s) => s.openingPaths);
+  const openErrors = useWorkspaceStore((s) => s.openErrors);
   const segments = useSegmentStore((s) => s.segments);
   const addSegment = useSegmentStore((s) => s.addSegment);
   const removeSegment = useSegmentStore((s) => s.removeSegment);
-  const touchSegment = useSegmentStore((s) => s.touchSegment);
-  const setActiveSegmentId = useSegmentStore((s) => s.setActiveSegmentId);
-  const addOpenSegment = useSegmentStore((s) => s.addOpenSegment);
 
   const sortedSegments = [...segments].sort(
     (a, b) => new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime()
   );
-
-  const handleOpenSegment = async (segment: Segment) => {
-    setOpeningId(segment.id);
-    setCardErrors((prev) => ({ ...prev, [segment.id]: "" }));
-    await openWorkspace(segment.path);
-    const state = useWorkspaceStore.getState();
-    if (!state.info) {
-      setCardErrors((prev) => ({ ...prev, [segment.id]: `Could not open: ${state.error || "Unknown error"}` }));
-      setOpeningId(null);
-      return;
-    }
-    touchSegment(segment.id);
-    addOpenSegment(segment.id);
-    setActiveSegmentId(segment.id);
-  };
 
   const handlePathChange = (value: string) => {
     setFormPath(value);
@@ -131,61 +109,31 @@ export function SegmentPicker() {
       return;
     }
     if (!path) return;
-
-    const name = nameFromPath(path);
-    const { segment } = addSegment(name, path);
-
     setView("home");
-    setOpeningId(segment.id);
-    setCardErrors((prev) => ({ ...prev, [segment.id]: "" }));
-
-    await openWorkspace(segment.path);
-    const state = useWorkspaceStore.getState();
-    if (!state.info) {
-      setCardErrors((prev) => ({ ...prev, [segment.id]: `Could not open: ${state.error || "Unknown error"}` }));
-      setOpeningId(null);
-      return;
-    }
-    touchSegment(segment.id);
-    addOpenSegment(segment.id);
-    setActiveSegmentId(segment.id);
+    await openFolderAsSegment(path);
   };
 
   const handleCreateSubmit = async () => {
     const trimmedPath = formPath.trim();
     const trimmedName = formName.trim();
-    if (!trimmedPath || !trimmedName) return;
+    if (!trimmedPath || !trimmedName || creating) return;
 
     setCreateError(null);
-    const { segment, created } = addSegment(trimmedName, trimmedPath);
-
-    setOpeningId(segment.id);
-
-    if (!created) {
-      await openWorkspace(segment.path);
-      const state = useWorkspaceStore.getState();
-      if (!state.info) {
-        setView("home");
-        setDuplicateNotice(`This folder is already open as "${segment.name}"`);
-        setCardErrors((prev) => ({ ...prev, [segment.id]: "" }));
-        setOpeningId(null);
-      } else {
-        touchSegment(segment.id);
-        addOpenSegment(segment.id);
-        setActiveSegmentId(segment.id);
-      }
-      return;
+    setCreating(true);
+    const { segment } = addSegment(trimmedName, trimmedPath);
+    const outcome = await openSegmentByPath(segment.path);
+    setCreating(false);
+    if (outcome.status === "failed") {
+      setCreateError(`Could not open: ${outcome.error}`);
     }
+  };
 
-    await openWorkspace(segment.path);
-    const state = useWorkspaceStore.getState();
-    if (!state.info) {
-      setCreateError(`Could not open: ${state.error || "Unknown error"}`);
-      setOpeningId(null);
-    } else {
-      touchSegment(segment.id);
-      setActiveSegmentId(segment.id);
+  const handleRemove = async (id: string) => {
+    // Loaded in the background and never shown: nothing else could close it.
+    if (useSegmentStore.getState().openSegmentIds.includes(id)) {
+      await useWorkspaceStore.getState().closeSegment(id);
     }
+    removeSegment(id);
   };
 
   const handleBackToHome = () => {
@@ -194,7 +142,6 @@ export function SegmentPicker() {
     setFormName("");
     setNameTouched(false);
     setCreateError(null);
-    setDuplicateNotice(null);
   };
 
   if (view === "create") {
@@ -231,7 +178,7 @@ export function SegmentPicker() {
                 className="sp-browse-btn"
                 type="button"
                 onClick={handleBrowse}
-                disabled={openingId !== null}
+                disabled={creating}
               >
                 Browse…
               </button>
@@ -240,9 +187,9 @@ export function SegmentPicker() {
           <button
             className="sp-submit"
             onClick={handleCreateSubmit}
-            disabled={!formPath.trim() || !formName.trim() || openingId !== null}
+            disabled={!formPath.trim() || !formName.trim() || creating}
           >
-            {openingId !== null ? "Creating..." : "Create Segment"}
+            {creating ? "Creating..." : "Create Segment"}
           </button>
           {createError && <div className="sp-error" role="alert">{createError}</div>}
         </div>
@@ -258,9 +205,6 @@ export function SegmentPicker() {
         <h1 className="sp-brand-name">BrainMap</h1>
         <p className="sp-brand-tagline">Your personal knowledge graph</p>
       </div>
-      {duplicateNotice && (
-        <div className="sp-notice" role="status" aria-live="polite">{duplicateNotice}</div>
-      )}
       {sortedSegments.length === 0 ? (
         <div className="sp-empty-actions">
           <button className="sp-empty-cta" onClick={handleOpenFolder}>
@@ -282,24 +226,22 @@ export function SegmentPicker() {
               <SegmentCard
                 key={seg.id}
                 segment={seg}
-                isOpening={openingId === seg.id}
-                onOpen={() => handleOpenSegment(seg)}
-                onRemove={() => removeSegment(seg.id)}
-                error={cardErrors[seg.id] || null}
+                isOpening={openingPaths.includes(seg.path)}
+                onOpen={() => openSegmentByPath(seg.path)}
+                onRemove={() => handleRemove(seg.id)}
+                error={openErrors[seg.path] ? `Could not open: ${openErrors[seg.path]}` : null}
               />
             ))}
             <button
               className="sp-new-card"
               onClick={handleOpenFolder}
-              disabled={openingId !== null}
             >
               <span className="sp-new-card-icon">📂</span>
               <span>Open Folder as Segment</span>
             </button>
             <button
               className="sp-new-card"
-              onClick={() => { setDuplicateNotice(null); setView("create"); }}
-              disabled={openingId !== null}
+              onClick={() => setView("create")}
             >
               <span className="sp-new-card-icon">📁</span>
               <span>Create Folder as Segment</span>

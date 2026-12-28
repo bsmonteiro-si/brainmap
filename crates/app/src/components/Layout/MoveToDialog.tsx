@@ -150,7 +150,10 @@ function MoveToDialogContent({ target }: { target: MoveTarget }) {
         } else {
           const editorState = useEditorStore.getState();
           if (editorState.activePlainFile?.path === target.path && editorState.isDirty) {
-            await editorState.saveNote();
+            if ((await editorState.saveNote()) === false) {
+              setError("The file has edits that could not be saved.");
+              return;
+            }
           }
           await api.movePlainFile(target.path, newPath);
           useTabStore.getState().renamePath(target.path, newPath);

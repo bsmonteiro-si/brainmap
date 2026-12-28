@@ -23,7 +23,7 @@ import { useWorkspaceStore } from "./workspaceStore";
 import { useGraphStore } from "./graphStore";
 import { openSegmentByPath, openFolderAsSegment } from "./segmentActions";
 
-const FAKE_INFO = { name: "Test", root: "/ws/test", node_count: 3, edge_count: 1 };
+const FAKE_INFO = { name: "Test", root: "/ws/test", node_count: 3, edge_count: 1, read_failures: [] };
 const FAKE_STATS = { node_count: 3, edge_count: 1, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 };
 
 function resetStores() {

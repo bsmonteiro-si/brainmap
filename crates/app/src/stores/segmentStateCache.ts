@@ -270,6 +270,15 @@ export function restoreCachedState(segmentId: string): boolean {
   return true;
 }
 
+export function cachedInfo(segmentId: string): WorkspaceInfo | null {
+  return cache.get(segmentId)?.info ?? null;
+}
+
+/** The tabs in a cached snapshot, or none. */
+export function cachedTabs(segmentId: string): TabState[] {
+  return cache.get(segmentId)?.tabs ?? [];
+}
+
 /** Remove a cached snapshot. */
 export function removeCachedState(segmentId: string): void {
   cache.delete(segmentId);

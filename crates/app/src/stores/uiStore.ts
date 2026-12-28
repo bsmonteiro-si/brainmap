@@ -363,6 +363,8 @@ interface UIState {
   convertToNoteCallback: ((createdPath: string) => void) | null;
   unsavedChangesDialogOpen: boolean;
   unsavedChangesTabId: string | null;
+  /** Set when the dialog asks whether to discard edits that could not be saved. */
+  unsavableFiles: string[] | null;
   createFolderDialogOpen: boolean;
   createFolderInitialPath: string | null;
   settingsOpen: boolean;
@@ -530,6 +532,7 @@ interface UIState {
   openConvertToNote: (opts: { title: string; body: string; noteType: string; folderPath: string; callback: (createdPath: string) => void }) => void;
   closeConvertToNote: () => void;
   openUnsavedChangesDialog: (tabId: string) => void;
+  openDiscardEditsDialog: (files: string[]) => void;
   closeUnsavedChangesDialog: () => void;
   openCreateFolderDialog: (initialPath?: string) => void;
   closeCreateFolderDialog: () => void;
@@ -769,6 +772,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   convertToNoteCallback: null,
   unsavedChangesDialogOpen: false,
   unsavedChangesTabId: null,
+  unsavableFiles: null,
   createFolderDialogOpen: false,
   createFolderInitialPath: null,
   settingsOpen: false,
@@ -1122,8 +1126,9 @@ export const useUIStore = create<UIState>((set, get) => ({
     convertToNotePath: "",
     convertToNoteCallback: null,
   }),
-  openUnsavedChangesDialog: (tabId: string) => set({ unsavedChangesDialogOpen: true, unsavedChangesTabId: tabId }),
-  closeUnsavedChangesDialog: () => set({ unsavedChangesDialogOpen: false, unsavedChangesTabId: null }),
+  openUnsavedChangesDialog: (tabId: string) => set({ unsavedChangesDialogOpen: true, unsavedChangesTabId: tabId, unsavableFiles: null }),
+  openDiscardEditsDialog: (files: string[]) => set({ unsavedChangesDialogOpen: true, unsavedChangesTabId: null, unsavableFiles: files }),
+  closeUnsavedChangesDialog: () => set({ unsavedChangesDialogOpen: false, unsavedChangesTabId: null, unsavableFiles: null }),
   openCreateFolderDialog: (initialPath?: string) => set({ createFolderDialogOpen: true, createFolderInitialPath: initialPath ?? null }),
   closeCreateFolderDialog: () => set({ createFolderDialogOpen: false, createFolderInitialPath: null }),
   openSettings: () => set({ settingsOpen: true, settingsPosition: null }),

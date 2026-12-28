@@ -1358,7 +1358,7 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
 
         // Save the active note if it's inside the folder and dirty
         if (editorState.activeNote?.path.startsWith(prefix) && editorState.isDirty) {
-          await editorState.saveNote();
+          if ((await editorState.saveNote()) === false) return false;
         }
 
         // Check for other dirty tabs inside the folder (non-active)
@@ -1406,11 +1406,11 @@ export function FileTreePanel({ externalDropTarget = null }: { externalDropTarge
         // Save dirty file before moving
         if (isNote) {
           if (editorState.activeNote?.path === oldPath && editorState.isDirty) {
-            await editorState.saveNote();
+            if ((await editorState.saveNote()) === false) return false;
           }
         } else {
           if (editorState.activePlainFile?.path === oldPath && editorState.isDirty) {
-            await editorState.saveNote();
+            if ((await editorState.saveNote()) === false) return false;
           }
         }
 

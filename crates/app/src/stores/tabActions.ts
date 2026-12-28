@@ -1,6 +1,7 @@
 import { useTabStore } from "./tabStore";
 import { useEditorStore } from "./editorStore";
 import { useGraphStore } from "./graphStore";
+import { prepareToCloseTabs } from "./unsavedWork";
 
 /**
  * Navigate to the current active tab after a close operation, or clear if none left.
@@ -31,16 +32,6 @@ function navigateToActiveTab() {
 }
 
 /**
- * Save the active tab if it's dirty (auto-save for notes, no-op for others).
- */
-async function saveActiveIfDirty() {
-  const editor = useEditorStore.getState();
-  if (editor.isDirty && !editor.isUntitledTab) {
-    await editor.saveNote();
-  }
-}
-
-/**
  * Close a tab and navigate to the next one (or clear the editor if none left).
  * Shared utility used by TabBar close button and Cmd+W handler.
  */
@@ -54,36 +45,30 @@ export function closeTabAndNavigateNext(id: string) {
   }
 }
 
-/**
- * Close all tabs, auto-saving the active dirty note first.
- * Non-active tabs already have their state snapshotted in TabState fields,
- * so only the active editor buffer needs saving.
- */
-export async function closeAllTabsWithSave() {
-  await saveActiveIfDirty();
-  useTabStore.getState().closeAllTabs();
-  useEditorStore.getState().clear();
-  useGraphStore.getState().selectNode(null);
-}
-
-/**
- * Close tabs to the right of the given tab, auto-saving if needed.
- * Only the active tab's editor buffer needs saving — non-active tabs
- * already have their state snapshotted in TabState fields.
- */
-export async function closeTabsToRightWithSave(id: string) {
-  const { tabs, activeTabId } = useTabStore.getState();
-  const idx = tabs.findIndex((t) => t.id === id);
-  if (idx < 0) return;
-
-  const activeIsToRight = tabs.findIndex((t) => t.id === activeTabId) > idx;
-  if (activeIsToRight) {
-    await saveActiveIfDirty();
-  }
-
-  useTabStore.getState().closeTabsToRight(id);
-
-  if (activeIsToRight) {
+/** Close these tabs and no others, saving first. Asks before edits that cannot
+ * be saved are lost. */
+async function saveAndCloseTabs(ids: string[]) {
+  if (!(await prepareToCloseTabs(ids))) return;
+  const { activeTabId } = useTabStore.getState();
+  for (const id of ids) useTabStore.getState().closeTab(id);
+  // With no tab left, a note still loading must not appear either.
+  const noneLeft = useTabStore.getState().tabs.length === 0;
+  if (noneLeft || (activeTabId !== null && ids.includes(activeTabId))) {
     navigateToActiveTab();
   }
+}
+
+export function saveAndCloseTab(id: string) {
+  return saveAndCloseTabs([id]);
+}
+
+export function closeAllTabsWithSave() {
+  return saveAndCloseTabs(useTabStore.getState().tabs.map((t) => t.id));
+}
+
+export async function closeTabsToRightWithSave(id: string) {
+  const { tabs } = useTabStore.getState();
+  const idx = tabs.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  await saveAndCloseTabs(tabs.slice(idx + 1).map((t) => t.id));
 }

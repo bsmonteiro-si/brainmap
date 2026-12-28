@@ -64,7 +64,9 @@ vi.mock("./segmentStore", () => ({
 }));
 
 // Mock undoStore
+const showAppToast = vi.hoisted(() => vi.fn());
 vi.mock("./undoStore", () => ({
+  showAppToast,
   useUndoStore: {
     getState: () => ({
       clear: vi.fn(),
@@ -117,35 +119,6 @@ beforeEach(() => {
 });
 
 // ── Tests ────────────────────────────────────────────────────────
-
-describe("workspaceStore.openWorkspace handles API failure", () => {
-  it("sets error state and clears isLoading on rejection", async () => {
-    mockApi.openWorkspace.mockRejectedValue(new Error("connection refused"));
-
-    await useWorkspaceStore.getState().openWorkspace("/bad/path");
-
-    const s = useWorkspaceStore.getState();
-    expect(s.isLoading).toBe(false);
-    expect(s.error).toContain("connection refused");
-    expect(s.info).toBeNull();
-    expect(s.stats).toBeNull();
-  });
-
-  it("sets error when getStats fails after successful open", async () => {
-    mockApi.openWorkspace.mockResolvedValue({
-      name: "test", root: "/test", node_count: 5, edge_count: 3,
-    });
-    mockApi.getStats.mockRejectedValue(new Error("stats failed"));
-
-    await useWorkspaceStore.getState().openWorkspace("/test");
-
-    const s = useWorkspaceStore.getState();
-    expect(s.isLoading).toBe(false);
-    expect(s.error).toContain("stats failed");
-    // info may or may not be set depending on implementation,
-    // but isLoading must be false
-  });
-});
 
 describe("editorStore.openNote handles API failure", () => {
   it("clears isLoading and keeps activeNote null on readNote failure", async () => {
@@ -221,7 +194,7 @@ describe("editorStore.saveNote handles API failure", () => {
 describe("store reset sequence", () => {
   it("closeWorkspace resets all stores to initial state", async () => {
     // Set up workspace with loaded state
-    const wsInfo = { name: "test", root: "/test", node_count: 5, edge_count: 3 };
+    const wsInfo = { name: "test", root: "/test", node_count: 5, edge_count: 3, read_failures: [] };
     const wsStats = { node_count: 5, edge_count: 3, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 };
 
     useWorkspaceStore.setState({

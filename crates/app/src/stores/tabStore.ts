@@ -20,6 +20,8 @@ export interface TabState {
   // Per-tab editor state (swapped in/out of editorStore)
   editedBody: string | null;
   editedFrontmatter: FmSnapshot;
+  /** Unsaved text of the raw view, which is the whole file. */
+  rawEdits?: string | null;
   isDirty: boolean;
   conflictState: "none" | "external-change";
   fmUndoStack: FmSnapshot[];

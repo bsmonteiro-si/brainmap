@@ -7,3 +7,7 @@ Saves carry a workspace-relative path, and the backend resolves it against the a
 ## Suggested direction
 
 Pass the workspace root explicitly with every write (`update_note`, `write_plain_file`, `write_raw_note`), taken from `workspaceStore.info.root` when the buffer was loaded, and have the backend resolve against it. As a smaller step, make `trySave` and `saveNote` return early while `switchInProgress` is true.
+
+## Status
+
+Since 2026-12-28 `saveNote` and the actions that open a file refuse to run during the swap (`setSegmentSwapInProgress`). Writes that do not go through `saveNote` (link edits, moves, creates) still resolve against the active root, so the first direction above remains open for them.

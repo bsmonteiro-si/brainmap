@@ -211,7 +211,7 @@ High-level orchestration of a workspace.
 
 **Responsibilities:**
 - Initialize new workspaces (`brainmap init`)
-- Load workspace: parse all files -> build graph -> build index
+- Load workspace: parse the note files -> build graph -> build index (see § Workspace load)
 - Validation (broken links, orphans, schema checks)
 - Node/edge CRUD (create, read, update, delete notes and links)
 - Incremental file operations: `reload_file`, `add_file`, `remove_file` → `GraphDiff`
@@ -326,7 +326,7 @@ app/
 ```
 1. CLI/App reads .brainmap/config.yaml
 2. Workspace Manager scans all .md files, skipping ignored directories (see § Ignored directories)
-3. Parser extracts frontmatter + inline links from each file
+3. Parser extracts frontmatter + inline links from each file not already known to be something else (see § Workspace load)
 4. Graph Engine builds in-memory graph (explicit + directory-derived edges)
 5. Indexer rebuilds the search index from the parsed notes (a corrupt index file is replaced; see § Search index recovery)
 6. File Watcher starts monitoring the directory
@@ -494,6 +494,22 @@ What is deliberately not filtered: deleting a folder removes ignored directories
 Known consequences: a canvas file node that points into an ignored directory shows as missing, because existence is derived from the file list.
 
 Maintenance: any new code that walks the workspace to discover files must take a `DirIgnore` and apply it the same way; otherwise the tree, the graph and the watcher disagree. Any new command that creates or moves something in the workspace must call `Workspace::is_ignored_path` (or `reject_ignored_path`) before it writes. When adding a default name, check that it cannot be a hand-made notes folder, because a wrong default hides a user's notes. Update `docs/02-data-model.md` § `ignore_dirs` and `unignore_dirs` together with `DEFAULT_IGNORED_DIRS`.
+
+## Workspace load
+
+`crates/core/src/load.rs` reads the notes. On a cloud folder with on-demand files (OneDrive, iCloud), a `stat` answers at once while a read downloads the file and can take from tens of milliseconds to a timeout. So a load avoids reads, and a read that fails must not look like a missing note.
+
+**Files that are not notes.** `non_note_cache.rs` keeps `.brainmap/.cache/non-notes.json`: path, modification time (ns) and size of every `.md` that `parser::declares_note` rejected. A file with the same three values is skipped without a read. On the dissertation workspace the second open reads 352 of 4,054 files. Read errors and broken frontmatter are never cached. The file is safe to delete, a corrupt one or one of another version is ignored, and concurrent writers (app, CLI, MCP) each rename their own temporary file over it.
+
+**Refresh.** `Workspace::reopen` also skips notes whose file still has the stamp it had when it was parsed (`Workspace::stamps`). A method that changes a note removes its stamp first, so the next refresh parses the file: it holds inline links that were not extracted again, or the old content if the write failed.
+
+**Read failures.** A path that exists but cannot be read is listed in `Workspace::read_failures`, with `stale: true` when an older version of the note is still in memory. A directory that cannot be listed is one entry that covers everything in it. The list is part of `WorkspaceInfoDto`; the watcher emits `read-failures-changed` when a file event changes it; `validate` reports each entry. The app shows `ReadFailureBanner`, whose "Try again" calls `retry_read_failures`: it reads only the listed files (`RereadRequest::run`), without the slot lock, and then applies the result (`Workspace::apply_reread`).
+
+**Unread content is never overwritten.** `ensure_writable` returns `READ_FAILED` for a listed path, and `ensure_vacant` refuses to create or move a note onto any existing file. `ensure_note_movable` and `ensure_folder_movable` hold every check of a move, including the notes whose links it would rewrite. They run before the first change on disk, and Tauri commands call them before `register_expected_write`. In the frontend, `saveNote` resolves to `false` when a save fails. Closing a tab or a segment goes through `unsavedWork.ts`, which asks before it discards edits that could not be saved, in the open tab, in other tabs and in the snapshot of a background segment.
+
+**One load per workspace.** `AppState::open_once` runs one load per root; concurrent callers wait and get the same result. `open_workspace` does not change the active root: `workspaceStore.switchSegment` calls `switch_workspace` when it is going to show the result. A load leaves the screen alone when the user asked for another segment meanwhile; the segment is then listed as open and switching to it is immediate. While the stores are swapped, the backend already resolves paths against the new root and the editor still holds a file of the old one, so the swap waits for saves and loads that are running, and `saveNote` and the open actions refuse to start (`setSegmentSwapInProgress` in `editorStore.ts`).
+
+Maintenance: bump `CACHE_VERSION` when `declares_note`, `split_frontmatter` or the required `Frontmatter` fields change so that a rejected file becomes acceptable. A new method that writes a note needs `ensure_writable` and the removal of the stamp before the change, and a case in `crates/core/tests/workspace_load.rs`.
 
 ## Search index recovery
 

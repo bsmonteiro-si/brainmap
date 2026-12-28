@@ -12,62 +12,57 @@ use crate::watcher::{
     self, edge_to_payload, emit_files_changed_event, emit_topology_event, node_to_payload,
 };
 
-/// Build a WorkspaceInfoDto from a slot's workspace.
 fn workspace_info_from_slot(slot: &WorkspaceSlot) -> WorkspaceInfoDto {
-    let ws = &slot.workspace;
-    let stats = ws.stats();
-    WorkspaceInfoDto {
-        name: ws.config.name.clone(),
-        root: ws.root.to_string_lossy().to_string(),
-        node_count: stats.node_count,
-        edge_count: stats.edge_count,
-    }
+    handlers::workspace_info(&slot.workspace)
 }
 
+/// Absolute path of a note about to be written, or the reason it must not be.
+/// Call it before `register_expected_write` (see `move_note`).
+fn writable_path(slot: &WorkspaceSlot, rel_path: &str) -> Result<std::path::PathBuf, String> {
+    slot.workspace
+        .ensure_writable(rel_path)
+        .map_err(|e| e.to_string())?;
+    Ok(slot.workspace.root.join(rel_path))
+}
+
+/// Load a workspace into a slot, or return the one already loaded.
+///
+/// Does not make it the active one: a load can take minutes and the user may
+/// have opened something else meanwhile. The frontend calls `switch_workspace`
+/// when it is going to show the result.
 #[tauri::command]
 pub async fn open_workspace(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     path: String,
 ) -> Result<WorkspaceInfoDto, String> {
+    // A folder that does not exist yet has no canonical path, and the slot
+    // would be stored under a key that later calls do not produce.
+    if !std::path::Path::new(&path).exists() {
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    }
     let canonical = canonicalize_root(&path);
     info!(path = %path, canonical = %canonical, "open_workspace called");
 
-    // If a slot already exists for this root, just activate it.
-    if state.has_slot(&canonical) {
-        state.set_active_root(Some(canonical.clone()));
-        return state.with_slot(&canonical, |slot| Ok(workspace_info_from_slot(slot)));
+    let loaded_here = state.open_once(&canonical, || {
+        let (workspace, info) = handlers::handle_open_workspace(&canonical)?;
+        info!(name = %info.name, root = %info.root, nodes = info.node_count, edges = info.edge_count, "workspace opened");
+        Ok(WorkspaceSlot {
+            workspace,
+            expected_writes: HashSet::new(),
+        })
+    })?;
+
+    if loaded_here {
+        let (root, ignore) = state.with_slot(&canonical, |slot| {
+            let ws = &slot.workspace;
+            Ok((ws.root.clone(), ws.config.dir_ignore()))
+        })?;
+        let debouncer = watcher::start_watcher(app, canonical.clone(), &root, &ignore);
+        state.set_watcher(canonical.clone(), debouncer);
     }
 
-    // Check for overlapping roots.
-    if let Some(existing) = state.overlaps_existing(&canonical) {
-        return Err(format!(
-            "Cannot open workspace: path overlaps with already-open workspace at {existing}"
-        ));
-    }
-
-    let (workspace, info) = handlers::handle_open_workspace(&canonical)?;
-    info!(name = %info.name, root = %info.root, nodes = info.node_count, edges = info.edge_count, "workspace opened");
-    let root = workspace.root.clone();
-    let ignore = workspace.config.dir_ignore();
-
-    // Insert the new slot (atomic check-and-insert via return value).
-    let slot = WorkspaceSlot {
-        workspace,
-        expected_writes: HashSet::new(),
-    };
-    if !state.insert_slot(canonical.clone(), slot) {
-        // Another thread won the race — activate the existing slot.
-        state.set_active_root(Some(canonical.clone()));
-        return state.with_slot(&canonical, |slot| Ok(workspace_info_from_slot(slot)));
-    }
-    state.set_active_root(Some(canonical.clone()));
-
-    // Start a new watcher for this workspace.
-    let debouncer = watcher::start_watcher(app, canonical.clone(), &root, &ignore);
-    state.set_watcher(canonical, debouncer);
-
-    Ok(info)
+    state.with_slot(&canonical, |slot| Ok(workspace_info_from_slot(slot)))
 }
 
 #[tauri::command]
@@ -113,13 +108,26 @@ pub async fn refresh_workspace(state: State<'_, AppState>) -> Result<WorkspaceIn
     let root = state.resolve_root(None)?;
     info!(root = %root, "refresh_workspace called");
     state.with_slot_mut(&root, |slot| {
-        let path = slot.workspace.root.clone();
-        let fresh =
-            brainmap_core::workspace::Workspace::open_or_init(&path).map_err(|e| e.to_string())?;
-        slot.workspace = fresh;
+        slot.workspace = slot.workspace.reopen().map_err(|e| e.to_string())?;
         // Clear expected_writes so the file watcher doesn't suppress events
         // for paths that were pending before refresh.
         slot.expected_writes.clear();
+        Ok(workspace_info_from_slot(slot))
+    })
+}
+
+/// Try again to read the files of `read_failures`, and only those. The reads
+/// run without the slot lock, so the rest of the app keeps responding.
+#[tauri::command]
+pub async fn retry_read_failures(state: State<'_, AppState>) -> Result<WorkspaceInfoDto, String> {
+    let root = state.resolve_root(None)?;
+    info!(root = %root, "retry_read_failures called");
+    let request = state.with_slot(&root, |slot| Ok(slot.workspace.reread_request()))?;
+    let reread = request.run();
+    state.with_slot_mut(&root, |slot| {
+        slot.workspace
+            .apply_reread(reread)
+            .map_err(|e| e.to_string())?;
         Ok(workspace_info_from_slot(slot))
     })
 }
@@ -149,7 +157,13 @@ pub fn create_node(
     params: CreateNoteParams,
 ) -> Result<String, String> {
     let root = state.resolve_root(None)?;
-    let abs_path = state.with_slot(&root, |slot| Ok(slot.workspace.root.join(&params.path)))?;
+    // Reject before registering the expected write (see `move_note`).
+    let abs_path = state.with_slot(&root, |slot| {
+        slot.workspace
+            .ensure_vacant(&params.path)
+            .map_err(|e| e.to_string())?;
+        Ok(slot.workspace.root.join(&params.path))
+    })?;
     state.register_expected_write(&root, abs_path);
 
     // Collect folder nodes before, create note, and read back state — all in one lock
@@ -201,7 +215,7 @@ pub fn update_node(
 ) -> Result<(), String> {
     let root = state.resolve_root(None)?;
     let path = params.path.clone();
-    let abs_path = state.with_slot(&root, |slot| Ok(slot.workspace.root.join(&params.path)))?;
+    let abs_path = state.with_slot(&root, |slot| writable_path(slot, &params.path))?;
     state.register_expected_write(&root, abs_path);
 
     // Perform update and read back the node in one lock
@@ -310,12 +324,14 @@ pub fn move_note(
     let old_abs = state.with_slot(&root, |slot| {
         handlers::validate_relative_path(&slot.workspace.root, &old_path)
     })?;
-    // Refuse an ignored destination here, before any expected write is
+    // Make every check of the move here, before any expected write is
     // registered: a registration left behind by a rejected move would make the
     // watcher drop the next external change to that path.
     let new_abs = state.with_slot(&root, |slot| {
         let abs = handlers::validate_relative_path(&slot.workspace.root, &new_path)?;
-        handlers::reject_ignored_path(&slot.workspace, &new_path, false)?;
+        slot.workspace
+            .ensure_note_movable(&old_path, &new_path)
+            .map_err(|e| e.to_string())?;
         Ok(abs)
     })?;
     state.register_expected_write(&root, old_abs);
@@ -350,7 +366,9 @@ pub fn move_folder(
     // As in `move_note`: reject before registering expected writes.
     let new_dir_abs = state.with_slot(&root, |slot| {
         let abs = handlers::validate_relative_path(&slot.workspace.root, &new_folder)?;
-        handlers::reject_ignored_path(&slot.workspace, &new_folder, true)?;
+        slot.workspace
+            .ensure_folder_movable(&old_folder, &new_folder)
+            .map_err(|e| e.to_string())?;
         Ok(abs)
     })?;
 
@@ -427,7 +445,7 @@ pub fn create_link(
     let source = params.source.clone();
     let target = params.target.clone();
     let rel = params.rel.clone();
-    let abs_path = state.with_slot(&root, |slot| Ok(slot.workspace.root.join(&params.source)))?;
+    let abs_path = state.with_slot(&root, |slot| writable_path(slot, &params.source))?;
     state.register_expected_write(&root, abs_path);
     state.with_slot_mut(&root, |slot| {
         handlers::handle_create_link(&mut slot.workspace, params)
@@ -460,7 +478,7 @@ pub fn delete_link(
     rel: String,
 ) -> Result<(), String> {
     let root = state.resolve_root(None)?;
-    let abs_path = state.with_slot(&root, |slot| Ok(slot.workspace.root.join(&source)))?;
+    let abs_path = state.with_slot(&root, |slot| writable_path(slot, &source))?;
     state.register_expected_write(&root, abs_path);
 
     // Capture edge details before deletion
@@ -843,7 +861,9 @@ pub fn write_raw_note(
 ) -> Result<(), String> {
     let root = state.resolve_root(None)?;
     let abs_path = state.with_slot(&root, |slot| {
-        handlers::validate_relative_path(&slot.workspace.root, &path)
+        let abs = handlers::validate_relative_path(&slot.workspace.root, &path)?;
+        writable_path(slot, &path)?;
+        Ok(abs)
     })?;
     state.register_expected_write(&root, abs_path);
 

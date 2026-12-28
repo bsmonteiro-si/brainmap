@@ -6,6 +6,8 @@ import { useTabStore, type TabState, type ScrollAnchor } from "./tabStore";
 import { log } from "../utils/logger";
 import { formatMarkdownTables } from "../components/Editor/tableFormatter";
 import { isPlainFileTooLargeError, extractPlainFileErrorMessage } from "../api/errors";
+import { showAppToast } from "./undoStore";
+import { settleEditorBuffer } from "./unsavedWork";
 
 /** The scroll position of a file opened at its start. Not imported from
  * tabStore, which store tests mock. */
@@ -60,7 +62,10 @@ interface EditorState {
   updateFrontmatter: (changes: Partial<EditableFrontmatter>) => void;
   undoFrontmatter: () => void;
   redoFrontmatter: () => void;
-  saveNote: () => Promise<void>;
+  /** Resolves to false when the file could not be written: the edits exist
+   * only in the buffer, so do not drop it. The user is told the reason;
+   * with `background`, not again for a while if the reason is the same. */
+  saveNote: (opts?: { background?: boolean }) => Promise<boolean>;
   markExternalChange: () => void;
   resolveConflict: (action: "keep-mine" | "accept-theirs") => Promise<void>;
   setViewMode: (mode: "edit" | "preview" | "raw") => void;
@@ -160,6 +165,7 @@ function snapshotToOwnTab() {
   patchEditorTab({
     editedBody: editor.editedBody,
     editedFrontmatter: editor.editedFrontmatter,
+    rawEdits: editor._rawDirty ? editor.rawContent : null,
     isDirty: editor.isDirty,
     conflictState: editor.conflictState,
     fmUndoStack: editor.fmUndoStack,
@@ -226,6 +232,50 @@ function handlePlainFileReadError(
   }
 }
 
+/** While a segment replaces another, the backend resolves paths against the new
+ * one and the buffer still holds a file of the old one. A save or an open in
+ * between would use the wrong file, so both are refused. */
+let segmentSwapInProgress = false;
+
+export function isSegmentSwapInProgress(): boolean {
+  return segmentSwapInProgress;
+}
+
+let lastViewRequest = 0;
+
+export function setSegmentSwapInProgress(inProgress: boolean): void {
+  // A load still running would bring a file of the other segment.
+  if (inProgress) invalidatePendingEditorLoads();
+  segmentSwapInProgress = inProgress;
+}
+
+const savesInFlight = new Set<Promise<boolean>>();
+
+/** `savingInProgress` is not enough: opening another file resets it. */
+export function hasSavesInFlight(): boolean {
+  return savesInFlight.size > 0;
+}
+
+function trackSave(save: Promise<boolean>): Promise<boolean> {
+  savesInFlight.add(save);
+  void save.finally(() => savesInFlight.delete(save));
+  return save;
+}
+
+const SAVE_FAILURE_TOAST_MS = 10_000;
+const SAVE_FAILURE_REPEAT_MS = 60_000;
+let lastReportedSaveFailure: { message: string; at: number } | null = null;
+
+/** Auto-save retries every few seconds while the buffer is dirty, so a
+ * `background` failure with the same reason is shown once a minute. */
+function reportSaveFailure(path: string, error: unknown, background: boolean): void {
+  const message = `${path.split("/").pop() ?? path} was not saved: ${String(error)}`;
+  const last = lastReportedSaveFailure;
+  if (background && last?.message === message && Date.now() - last.at < SAVE_FAILURE_REPEAT_MS) return;
+  lastReportedSaveFailure = { message, at: Date.now() };
+  showAppToast(message, { durationMs: SAVE_FAILURE_TOAST_MS });
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   activeNote: null,
   activePlainFile: null,
@@ -257,7 +307,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (activeNote?.path === path && tabStore.activeTabId === path) return;
 
     // Guard against concurrent tab switches
-    if (isLoading) return;
+    if (isLoading || segmentSwapInProgress) return;
     const generation = beginBufferSwap();
 
     // 1. Snapshot current tab state before anything changes
@@ -284,6 +334,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const api = await getAPI();
         const note = await api.readNote(path);
         if (wasOvertaken(generation)) return;
+        const rawEdits = existingTab.viewMode === "raw" ? existingTab.rawEdits ?? null : null;
         set({
           ...NO_OWNER,
           activeNote: note,
@@ -297,8 +348,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           _lastFmField: null,
           _lastFmTime: 0,
           viewMode: existingTab.viewMode,
-          rawContent: null,
-          _rawDirty: existingTab.viewMode === "raw" && existingTab.isDirty,
+          rawContent: rawEdits,
+          _rawDirty: rawEdits !== null,
           scroll: existingTab.scroll,
           cursorPos: existingTab.cursorPos,
           plainFileError: null,
@@ -309,7 +360,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         // loaded via `readNote`, so on raw-fetch failure we fall back to edit
         // mode and warn — no user-visible placeholder because `activeNote` is
         // populated and the note content remains displayable.
-        if (existingTab.viewMode === "raw") {
+        if (existingTab.viewMode === "raw" && rawEdits === null) {
           api.readPlainFile(path).then(file => {
             if (get().viewMode === "raw" && get().activeNote?.path === path) {
               set({ rawContent: file.body });
@@ -360,7 +411,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (activePlainFile?.path === path && tabStore.activeTabId === path) return;
 
     // Guard against concurrent tab switches
-    if (isLoading) return;
+    if (isLoading || segmentSwapInProgress) return;
     const generation = beginBufferSwap();
 
     // 1. Snapshot current tab state
@@ -397,8 +448,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           _lastFmField: null,
           _lastFmTime: 0,
           viewMode: existingTab.viewMode,
-          rawContent: existingTab.viewMode === "raw" ? (existingTab.editedBody ?? file.body) : null,
-          _rawDirty: false,
+          rawContent: existingTab.viewMode === "raw" ? (existingTab.rawEdits ?? existingTab.editedBody ?? file.body) : null,
+          _rawDirty: existingTab.viewMode === "raw" && (existingTab.rawEdits ?? null) !== null,
           scroll: existingTab.scroll,
           cursorPos: existingTab.cursorPos,
           plainFileError: null,
@@ -436,7 +487,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   openUntitledTab: async () => {
     const { isLoading } = get();
-    if (isLoading) return null;
+    if (isLoading || segmentSwapInProgress) return null;
     const generation = beginBufferSwap();
 
     // 1. Snapshot current tab state
@@ -469,7 +520,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   activateUntitledTab: async (id: string) => {
     const { isLoading } = get();
-    if (isLoading) return;
+    if (isLoading || segmentSwapInProgress) return;
 
     const tabStore = useTabStore.getState();
     // Already showing this untitled tab. The active tab id alone is not enough:
@@ -555,6 +606,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   updateRawContent: (content: string) => {
     if (editorTabId() === null) return;
+    if (get().isUntitledTab) {
+      // Its raw text is its body, and there is no file to save it to.
+      set({ rawContent: content, editedBody: content, isDirty: true });
+      patchEditorTab({ isDirty: true, editedBody: content });
+      return;
+    }
     set({ rawContent: content, isDirty: true, _rawDirty: true });
     patchEditorTab({ isDirty: true });
   },
@@ -627,9 +684,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  saveNote: async () => {
+  saveNote: (opts) => trackSave((async () => {
+    if (segmentSwapInProgress) return false;
     const { activeNote, activePlainFile, editedBody, editedFrontmatter, isDirty, _rawDirty, rawContent } = get();
-    if (!isDirty) return;
+    if (!isDirty) return true;
 
     // Raw mode save path — write full file content then re-parse
     if (activeNote && _rawDirty && rawContent !== null) {
@@ -638,6 +696,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         set({ savingInProgress: true });
         const api = await getAPI();
         await api.writeRawNote(activeNote.path, savingRaw);
+        lastReportedSaveFailure = null;
         const refreshed = await api.readNote(activeNote.path);
 
         // Backend emits topology event for node updates via write_raw_note
@@ -645,13 +704,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const current = get();
         if (current.activeNote?.path !== activeNote.path) {
           // The editor moved to another file while the save was in flight.
-          // Raw edits are not stashed in tabs, so the saved tab is now clean.
           set({ savingInProgress: false });
+          const stash = useTabStore.getState().getTab(activeNote.path);
+          const typedMore = stash?.rawEdits != null && stash.rawEdits !== savingRaw;
           useTabStore.getState().updateTabState(activeNote.path, {
-            isDirty: false, editedBody: null, editedFrontmatter: null,
             title: refreshed.title, noteType: refreshed.note_type,
+            ...(typedMore ? {} : { isDirty: false, editedBody: null, editedFrontmatter: null, rawEdits: null }),
           });
-          return;
+          return true;
         }
         const stillDirty = current.rawContent !== savingRaw;
         set({
@@ -666,13 +726,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         });
         useTabStore.getState().updateTabState(activeNote.path, {
           isDirty: stillDirty, editedBody: null, editedFrontmatter: null, conflictState: "none",
+          rawEdits: stillDirty ? current.rawContent : null,
           title: refreshed.title, noteType: refreshed.note_type,
         });
       } catch (e) {
         log.error("stores::editor", "failed to save raw note", { path: activeNote.path, error: String(e) });
         set({ savingInProgress: false });
+        reportSaveFailure(activeNote.path, e, opts?.background ?? false);
+        return false;
       }
-      return;
+      return true;
     }
 
     // Plain file save path. `activeNote` wins when both are set, the same
@@ -681,12 +744,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!activeNote && activePlainFile) {
       const { viewMode: vm, rawContent: rc, _rawDirty: rd } = get();
       const bodyToSave = (vm === "raw" && rd && rc !== null) ? rc : editedBody;
-      if (activePlainFile.binary || bodyToSave === null) return;
+      if (activePlainFile.binary || bodyToSave === null) return true;
       const savingBody = bodyToSave;
       try {
         set({ savingInProgress: true });
         const api = await getAPI();
         await api.writePlainFile(activePlainFile.path, savingBody);
+        lastReportedSaveFailure = null;
 
         const current = get();
         if (current.activePlainFile?.path !== activePlainFile.path) {
@@ -694,39 +758,47 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           // Settle the saved file's own tab and leave the editor alone.
           set({ savingInProgress: false });
           const stash = useTabStore.getState().getTab(activePlainFile.path);
-          if (stash && (stash.editedBody === null || stash.editedBody === savingBody)) {
-            useTabStore.getState().updateTabState(activePlainFile.path, { isDirty: false, editedBody: null });
+          const settled = (text: string | null | undefined) => text == null || text === savingBody;
+          if (stash && settled(stash.editedBody) && settled(stash.rawEdits)) {
+            useTabStore.getState().updateTabState(activePlainFile.path, { isDirty: false, editedBody: null, rawEdits: null });
           }
-          return;
+          return true;
         }
         const wasRawSave = current.viewMode === "raw" && current._rawDirty;
         const newBody = current.editedBody === savingBody ? null : current.editedBody;
-        const newRawDirty = wasRawSave ? false : current._rawDirty;
+        const typedRawMore = wasRawSave && current.rawContent !== savingBody;
+        const newRawDirty = wasRawSave ? typedRawMore : current._rawDirty;
         const newIsDirty = newBody !== null || newRawDirty;
         set({
           activePlainFile: { ...activePlainFile, body: savingBody },
           isDirty: newIsDirty,
           editedBody: newBody,
-          rawContent: wasRawSave ? savingBody : current.rawContent,
+          rawContent: wasRawSave && !typedRawMore ? savingBody : current.rawContent,
           _rawDirty: newRawDirty,
           conflictState: "none",
           savingInProgress: false,
         });
         useTabStore.getState().updateTabState(activePlainFile.path, {
           isDirty: newIsDirty, editedBody: newBody, conflictState: "none",
+          rawEdits: typedRawMore ? current.rawContent : null,
         });
       } catch (e) {
         log.error("stores::editor", "failed to save plain file", { path: activePlainFile.path, error: String(e) });
         set({ savingInProgress: false });
+        reportSaveFailure(activePlainFile.path, e, opts?.background ?? false);
+        return false;
       }
-      return;
+      return true;
     }
 
     // BrainMap note save path
-    if (!activeNote) return;
-    if (editedBody === null && editedFrontmatter === null) return;
+    if (!activeNote) return true;
+    if (editedBody === null && editedFrontmatter === null) return true;
 
-    if (editedFrontmatter?.title !== undefined && editedFrontmatter.title.trim() === "") return;
+    if (editedFrontmatter?.title !== undefined && editedFrontmatter.title.trim() === "") {
+      reportSaveFailure(activeNote.path, "the title is empty", opts?.background ?? false);
+      return false;
+    }
 
     // Auto-format tables in body before save; track original for post-save comparison
     const originalBody = editedBody;
@@ -750,6 +822,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
 
       await api.updateNote(params as Parameters<typeof api.updateNote>[0]);
+      lastReportedSaveFailure = null;
 
       const refreshed = await api.readNote(activeNote.path);
 
@@ -770,7 +843,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           noteType: refreshed.note_type,
           ...(stashSaved ? { isDirty: false, editedBody: null, editedFrontmatter: null } : {}),
         });
-        return;
+        return true;
       }
       // Compare against originalBody (pre-format), not savingBody (formatted).
       // If user hasn't typed more during save, clear editedBody so the
@@ -799,8 +872,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     } catch (e) {
       log.error("stores::editor", "failed to save note", { path: activeNote.path, error: String(e) });
       set({ savingInProgress: false });
+      reportSaveFailure(activeNote.path, e, opts?.background ?? false);
+      return false;
     }
-  },
+    return true;
+  })()),
 
   markExternalChange: async () => {
     const { isDirty, activeNote, activePlainFile, savingInProgress } = get();
@@ -913,17 +989,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setViewMode: (mode: "edit" | "preview" | "raw") => {
+    // A newer click replaces one that is still waiting for a save.
+    const request = ++lastViewRequest;
     const prev = get().viewMode;
-    const { isDirty, _rawDirty, savingInProgress, editedFrontmatter } = get();
-
-    // Auto-save before switching modes when dirty
-    const needsSave = isDirty && !savingInProgress &&
-      !(editedFrontmatter?.title !== undefined && editedFrontmatter.title.trim() === "");
+    const { isDirty, _rawDirty } = get();
+    if (mode === prev || segmentSwapInProgress) return;
 
     // After an awaited save, switch only if the editor still holds the buffer
     // the mode change was requested for.
     const requestedFor = editorTabId();
     const switchIfSameBuffer = () => {
+      if (request !== lastViewRequest || segmentSwapInProgress) return;
       if (editorTabId() === requestedFor) doSwitch();
     };
     let doSwitch: () => void;
@@ -958,8 +1034,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           set({ rawContent: get().editedBody ?? "" });
         }
       };
-      if (needsSave && !_rawDirty) {
-        get().saveNote().then(switchIfSameBuffer).catch(switchIfSameBuffer);
+      if (isDirty && !_rawDirty) {
+        // Raw mode shows what is on disk, without edits that were not saved.
+        settleEditorBuffer().then((settled) => { if (settled) switchIfSameBuffer(); });
       } else {
         doSwitch();
       }
@@ -969,8 +1046,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         set({ viewMode: mode, rawContent: null, _rawDirty: false });
         patchEditorTab({ viewMode: mode });
       };
-      if (needsSave && _rawDirty && prev === "raw") {
-        get().saveNote().then(switchIfSameBuffer).catch(switchIfSameBuffer);
+      if (isDirty && _rawDirty && prev === "raw") {
+        // Leaving raw mode drops `rawContent`, the only copy of unsaved edits.
+        settleEditorBuffer().then((settled) => { if (settled) switchIfSameBuffer(); });
       } else {
         doSwitch();
       }
@@ -978,6 +1056,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   clearForCustomTab: async () => {
+    if (segmentSwapInProgress) return;
     const generation = beginBufferSwap();
 
     // 1. Snapshot current tab state

@@ -1,17 +1,16 @@
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use regex::Regex;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::error::{BrainMapError, Result};
 use crate::model::{Frontmatter, InlineLink, Note, NoteId, RelativePath};
 
 pub fn parse_note(content: &str, path: &RelativePath) -> Result<Note> {
     let (raw_yaml, body) = split_frontmatter(content)?;
-    let mut frontmatter: Frontmatter = serde_yaml::from_str(&raw_yaml).map_err(|e| {
-        warn!(path = %path, error = %e, "YAML parse failed");
-        BrainMapError::InvalidYaml(format!("{}: {}", path, e))
-    })?;
+    let mut frontmatter: Frontmatter = serde_yaml::from_str(&raw_yaml)
+        .map_err(|e| BrainMapError::InvalidYaml(format!("{}: {}", path, e)))?;
 
     if frontmatter.id.0.is_nil() {
         frontmatter.id = NoteId::new();
@@ -32,6 +31,26 @@ pub fn serialize_note(note: &Note) -> Result<String> {
     Ok(format!("---\n{}---\n{}", yaml, note.body))
 }
 
+/// Text of a `.md` file, by what `declares_note` says about it.
+pub(crate) enum Source {
+    DeclaresNote(String),
+    NotANote(String),
+}
+
+/// A note that is not valid UTF-8 is an error, because saving it would lose
+/// the bytes that do not decode. In a file that is not a note it does not matter.
+pub(crate) fn read_source(path: &Path) -> io::Result<Source> {
+    let (content, is_utf8) = match String::from_utf8(std::fs::read(path)?) {
+        Ok(content) => (content, true),
+        Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), false),
+    };
+    match (declares_note(&content), is_utf8) {
+        (false, _) => Ok(Source::NotANote(content)),
+        (true, true) => Ok(Source::DeclaresNote(content)),
+        (true, false) => Err(io::Error::new(ErrorKind::InvalidData, "not valid UTF-8")),
+    }
+}
+
 pub fn parse_file(workspace_root: &Path, file_path: &Path) -> Result<Note> {
     let relative = file_path.strip_prefix(workspace_root).map_err(|_| {
         BrainMapError::InvalidWorkspace(format!(
@@ -42,11 +61,48 @@ pub fn parse_file(workspace_root: &Path, file_path: &Path) -> Result<Note> {
     })?;
 
     let rel_path = RelativePath::new(&relative.to_string_lossy());
-    let content = std::fs::read_to_string(file_path)
-        .map_err(|_| BrainMapError::FileNotFound(file_path.display().to_string()))?;
+    let source = read_source(file_path).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => BrainMapError::FileNotFound(file_path.display().to_string()),
+        _ => BrainMapError::ReadFailed {
+            path: rel_path.as_str().to_string(),
+            reason: e.to_string(),
+        },
+    })?;
+    let (Source::DeclaresNote(content) | Source::NotANote(content)) = source;
 
     debug!(path = %rel_path, "parsing file");
     parse_note(&content, &rel_path)
+}
+
+/// False only when the content is certain not to be a BrainMap note: it has no
+/// frontmatter, or its frontmatter is valid YAML that does not describe a note.
+/// Broken frontmatter counts as a note, so that it is reported.
+///
+/// The answer is cached across sessions (`non_note_cache`), so whenever this is
+/// false `parse_note` must fail. Bump `CACHE_VERSION` when a change here, in
+/// `split_frontmatter` or in the required `Frontmatter` fields makes a rejected
+/// file acceptable.
+pub(crate) fn declares_note(content: &str) -> bool {
+    if !content.trim_start().starts_with("---") {
+        return false;
+    }
+    let Ok((raw_yaml, _)) = split_frontmatter(content) else {
+        return true;
+    };
+    let value = serde_yaml::from_str(&raw_yaml).map(|value| match value {
+        serde_yaml::Value::Tagged(tagged) => tagged.value,
+        value => value,
+    });
+    match value {
+        Ok(serde_yaml::Value::Mapping(fields)) => {
+            // Without `id` but with the other identifying fields, it is a note
+            // someone wrote by hand and forgot the `id` of.
+            fields.contains_key("id")
+                || (fields.contains_key("title") && fields.contains_key("type"))
+        }
+        Ok(_) => false,
+        Err(_) => true,
+    }
 }
 
 fn split_frontmatter(content: &str) -> Result<(String, String)> {
@@ -377,6 +433,53 @@ modified: 2025-01-15"#,
             links.is_empty(),
             "unclosed bracket should not produce any links"
         );
+    }
+
+    #[test]
+    fn declares_note_is_false_only_for_files_that_are_not_notes() {
+        for content in [
+            "",
+            "plain text",
+            "---\nreviewer: x\n---\n",
+            "---\ntitle: only a title\n---\n",
+            "---\n- a list\n---\n",
+            "---\njust a line\n---\n",
+        ] {
+            assert!(!declares_note(content), "{content:?}");
+        }
+        for content in [
+            "---\nid: x\n---\n",
+            "---\ntitle: T\ntype: concept\n---\n",
+            "---\ntitle: [unclosed\n---\n",
+            "---\ntitle: never closed\n",
+            "---\n---\n",
+        ] {
+            assert!(declares_note(content), "{content:?}");
+        }
+    }
+
+    proptest::proptest! {
+        /// The non-note cache relies on this: a rejected file is not read again.
+        #[test]
+        fn a_file_that_declares_no_note_never_parses(
+            lead in "[ \n]{0,2}",
+            lines in proptest::sample::subsequence(vec![
+                "id: 550e8400-e29b-41d4-a716-446655440000",
+                "title: T",
+                "type: concept",
+                "created: 2025-01-15",
+                "modified: 2025-01-15",
+                "other: 1",
+                "- item",
+                "!tag",
+                "---",
+            ], 0..=8),
+        ) {
+            let content = format!("{lead}---\n{}\n---\nbody", lines.join("\n"));
+            if !declares_note(&content) {
+                proptest::prop_assert!(parse_note(&content, &RelativePath::new("a.md")).is_err());
+            }
+        }
     }
 
     #[test]

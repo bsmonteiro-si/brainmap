@@ -114,6 +114,7 @@ pub fn run() {
             commands::close_workspace,
             commands::switch_workspace,
             commands::refresh_workspace,
+            commands::retry_read_failures,
             commands::get_graph_topology,
             commands::get_node_content,
             commands::create_node,
