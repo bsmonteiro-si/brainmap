@@ -2,6 +2,13 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Editor: Find and Replace Bar
+
+- Find now opens as a bar across the top of the editor, with a wide field, instead of a row of small controls at the bottom. `Cmd+F` opens find and `Cmd+R` opens find with replace; the arrow on the left shows or hides replace.
+- The bar shows the position and the number of matches ("3 of 12"), goes to the first match while you type, and says when nothing is found or an expression is invalid.
+- Match case, whole word and regular expression are toggles inside the field, also on `Option+Cmd+C`, `W` and `R`. Without regular expression the text is taken as it is, so LaTeX commands such as `\theta` and `\nabla` are found and written correctly; before, `\t`, `\n` and `\r` meant special characters. `Enter` and `Shift+Enter` go to the next and the previous match. In the replace field, `Enter` replaces one match and `Cmd+Enter` replaces all. `Cmd+Z` in the bar undoes a replace.
+- Matches use the theme's highlight color, and the current one has an outline. The "all" button is gone: it selected a single match, because the editor has one cursor. How it works: `cmFindReplace.ts`.
+
 ## Note Types: Summary In, Index, Argument and Project Out
 
 - New `summary` type, with the list icon in teal that `index` had.

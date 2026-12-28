@@ -3,11 +3,11 @@ import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, redo, indentWithTab } from "@codemirror/commands";
 import { forceParsing, indentUnit } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { useUIStore, THEME_BASE } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { linkNavigation } from "./cmLinkNavigation";
+import { findReplace, findReplaceKeymap } from "./cmFindReplace";
 import { formattingKeymap } from "./cmFormatting";
 import { editorContextMenu } from "./cmContextMenu";
 import { findTableRange, formatTableInView } from "./cmMarkdownDecorations";
@@ -128,7 +128,7 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
           ...(raw ? [] : formattingKeymap),
           { key: "Mod-y", run: redo, preventDefault: true },
           ...closeBracketsKeymap,
-          ...searchKeymap,
+          ...findReplaceKeymap,
           ...(raw ? [] : listNestingKeymap),
           indentWithTab,
           ...historyKeymap,
@@ -136,7 +136,7 @@ export function MarkdownEditor({ notePath, content, onChange, onViewReady, resto
         ]),
         EditorState.languageData.of(() => [{ closeBrackets: { brackets: ["(", "[", "{", "`"] } }]),
         closeBrackets(),
-        search(),
+        findReplace(),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.every((tr) => !tr.docChanged || tr.annotation(contentSync))) {
             onChangeRef.current(update.state.doc.toString());

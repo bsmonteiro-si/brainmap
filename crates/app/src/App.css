@@ -2218,73 +2218,188 @@ body {
   font-size: var(--editor-font-size) !important;
 }
 
-/* ── CodeMirror search panel ──────────────────────────────────── */
+/* ── Find and replace bar (cmFindReplace.ts) ──────────────────
+   A grid, so that the replace field lines up with the find field:
+   toggle | field | actions | close. */
 .editor-body .cm-editor .cm-panels {
   background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.editor-body .cm-editor .cm-panels-top {
   border-bottom: 1px solid var(--border-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.cm-panels:has(> .cm-find) {
+  container-type: inline-size;
+}
+
+.cm-find {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 560px) auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
   font-family: var(--ui-font-family);
-  font-size: var(--ui-font-sm);
-  color: var(--text-primary);
+  font-size: var(--ui-font-size);
 }
 
-.editor-body .cm-editor .cm-search {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-}
-
-.editor-body .cm-editor .cm-search input,
-.editor-body .cm-editor .cm-search select {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: var(--ui-font-sm);
-  outline: none;
-}
-
-.editor-body .cm-editor .cm-search input:focus {
-  border-color: var(--accent);
-}
-
-.editor-body .cm-editor .cm-search button {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
-  font-size: var(--ui-font-xs);
-}
-
-.editor-body .cm-editor .cm-search button:hover {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-
-.editor-body .cm-editor .cm-search label {
-  color: var(--text-secondary);
-  font-size: var(--ui-font-xs);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.editor-body .cm-editor .cm-search br {
+.cm-find:not(.cm-find--replace) .cm-find-replace {
   display: none;
 }
 
+.cm-find-box {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.cm-find-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.cm-find-box--empty,
+.cm-find-box--empty:focus-within {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+.cm-find-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.cm-find-box input::placeholder {
+  color: var(--text-muted);
+}
+
+.cm-find-actions {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-find-count {
+  min-width: 84px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--ui-font-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cm-find button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--ui-font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cm-find button:hover:not([aria-disabled="true"]) {
+  border-color: var(--accent);
+}
+
+.cm-find button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cm-find button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cm-find button:has(> svg),
+.cm-find button.cm-find-toggle {
+  padding: 0;
+  background: none;
+}
+
+.cm-find button:has(> svg):hover:not([aria-disabled="true"]),
+.cm-find button.cm-find-toggle:hover {
+  background: var(--bg-tertiary);
+  border-color: transparent;
+}
+
+.cm-find button.cm-find-toggle {
+  height: 26px;
+  color: var(--text-secondary);
+}
+
+.cm-find button.cm-find-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.cm-find svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cm-find--replace .cm-find-expand svg {
+  transform: rotate(90deg);
+}
+
+.cm-find .cm-find-close {
+  grid-column: 4;
+  justify-self: end;
+}
+
+/* Beside a wide graph the editor is narrow: the actions go below their field. */
+@container (max-width: 640px) {
+  .cm-find {
+    grid-template-columns: 28px minmax(0, 1fr) 28px;
+  }
+  .cm-find .cm-find-close {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .cm-find-actions {
+    grid-column: 2;
+    flex-wrap: wrap;
+  }
+}
+
 .editor-body .cm-editor .cm-searchMatch {
-  background: rgba(74, 158, 255, 0.25);
-  outline: 1px solid rgba(74, 158, 255, 0.4);
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+  border-radius: 2px;
 }
 
 .editor-body .cm-editor .cm-searchMatch-selected {
-  background: rgba(74, 158, 255, 0.45);
+  outline: 2px solid var(--warning);
 }
 
 /* ── LaTeX editor support ─────────────────────────────────────
