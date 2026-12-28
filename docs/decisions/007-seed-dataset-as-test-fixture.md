@@ -18,3 +18,5 @@ Use a hand-written 34-note dataset derived from Judea Pearl's "The Book of Why" 
 - The dataset includes edge cases naturally: notes with no links, notes with many links, nested subdirectories, notes linking to non-existent targets (for dangling reference testing).
 - 8 dedicated seed dataset tests validate structural properties (all types present, edge counts, search results, orphan detection).
 - Trade-off: tests depend on the specific seed content. Changing a seed file can break unrelated tests. This is mitigated by the `LazyLock<Mutex<Workspace>>` shared fixture pattern that loads the workspace once.
+
+**Note, 2026-12-28:** the list of note types changed after this decision. The current one is in `docs/02-data-model.md` § Note Types.

@@ -762,7 +762,7 @@
           "title": "Ch2 - Genesis of Causal Inference"
         },
         {
-          "note_type": "project",
+          "note_type": "concept",
           "path": "Projects/The Causal Revolution.md",
           "title": "The Causal Revolution"
         },
@@ -827,7 +827,7 @@
           "title": "Ch8 - Counterfactuals"
         },
         {
-          "note_type": "argument",
+          "note_type": "concept",
           "path": "Arguments/Causal Reasoning is Formalizable.md",
           "title": "Causal Reasoning is Formalizable"
         },
@@ -842,7 +842,7 @@
           "title": "Ch7 - The Conquest of Mount Intervention"
         },
         {
-          "note_type": "index",
+          "note_type": "summary",
           "path": "The Book of Why/The Book of Why.md",
           "title": "The Book of Why - The New Science of Cause and Effect"
         },

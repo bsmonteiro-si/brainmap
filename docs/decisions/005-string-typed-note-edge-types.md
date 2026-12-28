@@ -17,3 +17,5 @@ Use `String` for both `Frontmatter.note_type` and `Edge.rel`. The system defines
 - The desktop app UI uses the known types for dropdowns and color palettes, but gracefully handles unknown types with fallback styling.
 - Statistics (`stats.nodes_by_type`) naturally group by whatever strings exist, auto-discovering custom types.
 - Trade-off: typos in type names (e.g., "concpet" instead of "concept") are silently accepted. The `validate` command catches some of these, but prevention relies on UI affordances rather than type system guarantees.
+
+**Note, 2026-12-28:** the list of note types changed after this decision. The current one is in `docs/02-data-model.md` § Note Types.

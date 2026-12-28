@@ -2,6 +2,12 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Note Types: Summary In, Index, Argument and Project Out
+
+- New `summary` type, with the list icon in teal that `index` had.
+- `index`, `argument` and `project` are no longer offered. Notes that use them open and save as before, with the default icon and color.
+- The app no longer picks an `index` note as the graph's home on open. "Set as Home Note" works as before.
+
 ## Opening Workspaces in Cloud Folders
 
 - Opening a workspace no longer reads `.md` files already known not to be notes. On a workspace with 4,054 `.md` files, the second open reads 352. In a OneDrive folder with on-demand files, where each read can be a download, an open had taken up to 270 s.

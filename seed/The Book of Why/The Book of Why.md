@@ -1,7 +1,7 @@
 ---
 id: a0000001-0000-0000-0000-000000000001
 title: The Book of Why - The New Science of Cause and Effect
-type: index
+type: summary
 tags:
 - pearl
 - book

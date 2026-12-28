@@ -44,7 +44,7 @@ Git hooks live in `.githooks/` and are inactive until wired up. There are two wa
 
 ## Data Model
 
-Frontmatter: `title`, `type`, `tags`, `status`, `created`, `modified`, `source`, `summary`, `links`. 11 note types, 15 edge types. See `docs/02-data-model.md`.
+Frontmatter: `title`, `type`, `tags`, `status`, `created`, `modified`, `source`, `summary`, `links`. 9 note types, 15 edge types. See `docs/02-data-model.md`.
 
 ## Conventions
 

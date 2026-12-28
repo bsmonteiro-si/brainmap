@@ -28,7 +28,7 @@
 
 ### Desktop App — Editor
 
-- [ ] Add to type selector dropdown — `crates/app/src/components/Editor/CreateNoteDialog.tsx`. Find the `<select>` for note type and add the new type as an `<option>`.
+- [ ] Add to the type selectors — `noteTypes` in `crates/app/src/stores/workspaceStore.ts` (create, convert and search) and `NOTE_TYPES` in `crates/app/src/components/Editor/FrontmatterForm.tsx`.
 - [ ] If the type has special frontmatter fields, consider adding them to the `extra` fields editor in `crates/app/src/components/Editor/EditorPanel.tsx`.
 
 ### Desktop App — Links Editor
@@ -42,8 +42,13 @@
 
 ## Example
 
-Follow the pattern of the `project` note type:
-- Config: `crates/core/src/config.rs` line ~95 (`"project"` in `default_note_types`)
-- Color: `crates/app/src/components/GraphView/graphStyles.ts` line ~14 (`project: "#00bcd4"`)
-- File tree icon: `crates/app/src/components/Layout/fileTreeIcons.tsx` line ~45 (`project: FolderKanban`)
-- Graph icon: `crates/app/src/components/GraphView/graphIcons.ts` line ~92 (`project:` FolderKanban SVG paths)
+Follow the pattern of the `summary` note type:
+- Config: `crates/core/src/config.rs` (`"summary"` in `default_note_types`)
+- Type selectors: `noteTypes` in `crates/app/src/stores/workspaceStore.ts` and `NOTE_TYPES` in `crates/app/src/components/Editor/FrontmatterForm.tsx`
+- Color: `crates/app/src/components/GraphView/graphStyles.ts` (`summary: "#1abc9c"`)
+- File tree icon: `crates/app/src/components/Layout/fileTreeIcons.tsx` (`summary: List`)
+- Graph icon: `crates/app/src/components/GraphView/graphIcons.ts` (`summary:` List SVG paths)
+
+## Removing a Note Type
+
+Undo each item above. Then search for code that gives the type a meaning (`grep -rn '"your-type"' crates`), and retype the notes in `seed/`. Notes in user workspaces keep working with an unregistered type, so list them and let the user decide what they become.

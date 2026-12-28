@@ -1,7 +1,7 @@
 ---
 id: "a0000001-0000-0000-0000-000000000030"
 title: "Causal Reasoning is Formalizable"
-type: argument
+type: concept
 tags: [causality, formalization, pearl, philosophy-of-science]
 status: review
 created: 2026-02-10

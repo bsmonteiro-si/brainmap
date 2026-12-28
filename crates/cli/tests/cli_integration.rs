@@ -530,7 +530,7 @@ fn test_config_list() {
 
     let result = run_json(dir.path(), &["config"]);
     assert_eq!(result["success"], true);
-    assert!(result["data"]["note_types"].as_array().unwrap().len() >= 10);
+    assert!(result["data"]["note_types"].as_array().unwrap().len() >= 8);
 }
 
 #[test]

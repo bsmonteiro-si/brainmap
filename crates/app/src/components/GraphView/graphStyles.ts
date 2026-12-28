@@ -1,16 +1,14 @@
-// Canonical color palette for the 11 note types (including virtual folder nodes).
+// Canonical color palette for the 9 note types (including virtual folder nodes).
 // Used by graph nodes, file tree icons (fileTreeIcons.tsx), and hull overlays.
 export const NOTE_TYPE_COLORS: Record<string, string> = {
   concept: "#4a9eff",
   "book-note": "#f39c12",
   question: "#9b59b6",
   reference: "#7f8c8d",
-  index: "#1abc9c",
-  argument: "#e74c3c",
+  summary: "#1abc9c",
   evidence: "#27ae60",
   experiment: "#e67e22",
   person: "#e91e63",
-  project: "#00bcd4",
   folder: "#8e8e93",
 };
 
@@ -24,12 +22,10 @@ const NOTE_TYPE_SHAPES: Record<string, string> = {
   "book-note": "ellipse",
   question: "ellipse",
   reference: "ellipse",
-  index: "ellipse",
-  argument: "ellipse",
+  summary: "ellipse",
   evidence: "ellipse",
   experiment: "ellipse",
   person: "ellipse",
-  project: "ellipse",
   folder: "ellipse",
 };
 

@@ -3,7 +3,7 @@ import { getNodeIconSvg, getNodeIconSvgWhite } from "./graphIcons";
 import { NOTE_TYPE_COLORS, getNodeColor } from "./graphStyles";
 
 describe("getNodeIconSvg", () => {
-  it("returns a valid data URI for all 11 note types", () => {
+  it("returns a valid data URI for all 9 note types", () => {
     for (const [type, color] of Object.entries(NOTE_TYPE_COLORS)) {
       const uri = getNodeIconSvg(type, color);
       expect(uri).toMatch(/^data:image\/svg\+xml,/);

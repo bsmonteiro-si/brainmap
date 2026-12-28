@@ -198,7 +198,7 @@ fn test_read_resource_config_returns_workspace_config() {
             let parsed: serde_json::Value = serde_json::from_str(text).unwrap();
             let note_types = parsed["note_types"].as_array().unwrap();
             let edge_types = parsed["edge_types"].as_array().unwrap();
-            assert!(note_types.len() >= 10);
+            assert!(note_types.len() >= 8);
             assert!(edge_types.len() >= 15);
         }
         _ => panic!("expected text resource contents"),

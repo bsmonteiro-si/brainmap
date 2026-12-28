@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { getAPI } from "../../api/bridge";
 import { useGraphStore } from "../../stores/graphStore";
 import { useEditorStore } from "../../stores/editorStore";
@@ -13,7 +13,14 @@ export function SearchPanel() {
   const [isSearching, setIsSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchCounterRef = useRef(0);
-  const noteTypes = useWorkspaceStore((s) => s.noteTypes);
+  const offeredTypes = useWorkspaceStore((s) => s.noteTypes);
+  const nodes = useGraphStore((s) => s.nodes);
+  // Notes can have a type that is not offered for new ones.
+  const noteTypes = useMemo(() => {
+    const inUse = new Set([...nodes.values()].map((n) => n.note_type));
+    inUse.delete("folder");
+    return [...offeredTypes, ...[...inUse].filter((t) => !offeredTypes.includes(t)).sort()];
+  }, [offeredTypes, nodes]);
   const selectNode = useGraphStore((s) => s.selectNode);
 
   // Clean up debounce on unmount

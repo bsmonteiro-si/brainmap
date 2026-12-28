@@ -129,14 +129,16 @@ Recommended types are pre-populated in `config.yaml` on workspace initialization
 |------|---------|
 | `concept` | A distinct idea, theory, or framework |
 | `book-note` | Notes on a section/chapter of a book |
+| `summary` | A condensed account of a longer work or of a set of notes |
 | `question` | An open question or inquiry |
 | `reference` | A paper, book, article, or external source |
-| `index` | A hub/waypoint that organizes other notes |
-| `argument` | A claim with supporting/opposing evidence |
 | `evidence` | Data, observation, or finding supporting a claim |
 | `experiment` | A specific study, test, or trial |
 | `person` | A notable figure and their contributions |
-| `project` | A project or initiative that connects multiple notes |
+
+The list in `config.yaml` is written when a workspace is created, so older workspaces keep the list they had. The app offers the types above in every workspace.
+
+The `index`, `argument` and `project` types were removed on 2026-12-28. A note that still uses one of them opens and saves as before, as with any unregistered type: it has the default icon and color, and the type is not offered for other notes.
 
 ## Edge Types (Relationship Types)
 

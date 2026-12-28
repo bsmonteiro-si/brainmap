@@ -49,7 +49,7 @@ $ brainmap status
 Workspace: Masters Thesis (~/brain-map/masters-thesis)
 Nodes: 47
 Edges: 123 (68 explicit, 55 directory-derived)
-Types: concept (21), book-note (14), question (6), reference (4), index (2)
+Types: concept (21), book-note (14), question (6), reference (4), summary (2)
 Index: up to date (last indexed: 2026-03-09 14:23)
 ```
 

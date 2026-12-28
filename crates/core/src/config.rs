@@ -189,14 +189,12 @@ fn default_note_types() -> Vec<String> {
     vec![
         "concept",
         "book-note",
+        "summary",
         "question",
         "reference",
-        "index",
-        "argument",
         "evidence",
         "experiment",
         "person",
-        "project",
     ]
     .into_iter()
     .map(String::from)
@@ -236,7 +234,7 @@ mod tests {
         let config = WorkspaceConfig::new("test");
         assert_eq!(config.name, "test");
         assert_eq!(config.version, 1);
-        assert_eq!(config.note_types.len(), 10);
+        assert_eq!(config.note_types.len(), 8);
         assert_eq!(config.edge_types.len(), 15);
     }
 
@@ -248,7 +246,7 @@ mod tests {
         let loaded = load_config(dir.path()).unwrap();
 
         assert_eq!(loaded.name, "round-trip");
-        assert_eq!(loaded.note_types.len(), 10);
+        assert_eq!(loaded.note_types.len(), 8);
     }
 
     #[test]
@@ -256,7 +254,7 @@ mod tests {
         let mut config = WorkspaceConfig::new("test");
         assert!(config.register_note_type("custom-type"));
         assert!(!config.register_note_type("custom-type"));
-        assert_eq!(config.note_types.len(), 11);
+        assert_eq!(config.note_types.len(), 9);
     }
 
     fn config_from_yaml(extra_yaml: &str) -> WorkspaceConfig {

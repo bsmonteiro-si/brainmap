@@ -34,15 +34,13 @@ fn test_seed_all_note_types_present() {
     let stats = ws.stats();
 
     let expected_types = vec![
-        "index",
+        "summary",
         "book-note",
         "concept",
         "person",
         "question",
-        "argument",
         "evidence",
         "experiment",
-        "project",
     ];
 
     for t in &expected_types {

@@ -559,7 +559,7 @@ Get workspace status and summary statistics.
     "edge_count": 123,
     "edges_explicit": 68,
     "edges_derived": 55,
-    "types": {"concept": 21, "book-note": 14, "question": 6, "reference": 4, "index": 2},
+    "types": {"concept": 21, "book-note": 14, "question": 6, "reference": 4, "summary": 2},
     "index_status": "up_to_date",
     "last_indexed": "2026-03-09T14:23:00Z"
   },

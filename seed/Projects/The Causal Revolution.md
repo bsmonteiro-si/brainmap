@@ -1,7 +1,7 @@
 ---
 id: a0000001-0000-0000-0000-000000000033
 title: The Causal Revolution
-type: project
+type: concept
 tags:
 - causality
 - pearl

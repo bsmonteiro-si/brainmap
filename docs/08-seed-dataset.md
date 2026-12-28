@@ -23,7 +23,7 @@ seed-dataset/
 ├── .brainmap/
 │   └── config.yaml
 ├── The Book of Why/
-│   ├── The Book of Why.md                          (index)
+│   ├── The Book of Why.md                          (summary)
 │   ├── Introduction - Mind Over Data/
 │   │   ├── Introduction - Mind Over Data.md        (book-note)
 │   │   └── A Blueprint of Reality/
@@ -63,19 +63,19 @@ seed-dataset/
 │   ├── Sewall Wright.md                            (person)
 │   └── Ronald Fisher.md                            (person)
 ├── Arguments/
-│   └── Causal Reasoning is Formalizable.md         (argument)
+│   └── Causal Reasoning is Formalizable.md         (concept)
 ├── Evidence/
 │   └── Smoking and Lung Cancer Studies.md          (evidence)
 ├── Experiments/
 │   └── Wrights Guinea Pig Genetics.md              (experiment)
 ├── Projects/
-│   └── The Causal Revolution.md                    (project)
+│   └── The Causal Revolution.md                    (concept)
 └── Questions/
     ├── Why Did Statistics Resist Causation.md       (question)
     └── Can Machines Think Causally.md               (question)
 ```
 
-**Total: ~33 notes** covering all 10/10 note types defined in the data model (book-note, concept, person, question, index, argument, evidence, experiment, project, reference). Every note type is instantiated at least once, enabling full parser, type filter, and visualization coverage.
+**Total: ~33 notes** covering 7 of the 8 note types defined in the data model (all but reference), enabling full parser, type filter, and visualization coverage.
 
 ## Example Notes (Full Content)
 
@@ -83,12 +83,12 @@ Below are 11 representative notes showing the expected content depth and frontma
 
 ---
 
-### The Book of Why.md (index)
+### The Book of Why.md (summary)
 
 ```markdown
 ---
 title: "The Book of Why - The New Science of Cause and Effect"
-type: index
+type: summary
 tags: [causality, causal-inference, pearl, book]
 status: review
 created: 2026-01-15
@@ -509,12 +509,12 @@ Seeing occupies rung 1 (Association). Doing occupies rung 2 (Intervention). The 
 
 ---
 
-### Causal Reasoning is Formalizable.md (argument)
+### Causal Reasoning is Formalizable.md (concept)
 
 ```markdown
 ---
 title: "Causal Reasoning is Formalizable"
-type: argument
+type: concept
 tags: [causality, formalization, pearl, philosophy-of-science]
 status: review
 created: 2026-02-10
@@ -674,12 +674,12 @@ Wright's work is now recognized as a direct precursor to Pearl's causal diagrams
 
 ---
 
-### The Causal Revolution.md (project)
+### The Causal Revolution.md (concept)
 
 ```markdown
 ---
 title: "The Causal Revolution"
-type: project
+type: concept
 tags: [causality, pearl, research-program, formalization]
 status: review
 created: 2026-02-18
@@ -778,7 +778,7 @@ Granger causality is widely used in economics and neuroscience as a practical to
 
 The seed dataset produces a graph with:
 
-- **~33 nodes**: 9 book-notes, 12 concepts (+ 1 isolated), 5 people, 2 questions, 1 argument, 1 evidence, 1 experiment, 1 project, 1 index
+- **~33 nodes**: 9 book-notes, 14 concepts (+ 1 isolated), 5 people, 2 questions, 1 evidence, 1 experiment, 1 summary
 - **~85-95 edges** estimated:
   - ~15 `contains` / `part-of` (directory-derived hierarchy)
   - ~15 `contains` (explicit, book-note → concepts introduced)

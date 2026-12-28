@@ -37,7 +37,7 @@ Directory structure provides implicit parent-child relationships. The core libra
 ## Features
 
 - **Typed edges** — 15 relationship types (causes, supports, contradicts, extends, etc.)
-- **10 note types** — concept, book-note, question, argument, evidence, experiment, person, project, reference, index
+- **8 note types** — concept, book-note, summary, question, reference, evidence, experiment, person
 - **Full-text search** — SQLite FTS5 with type/tag/status filters
 - **Graph traversal** — Neighbors, shortest path, subgraph extraction
 - **Validation** — Detect broken links, orphaned notes, schema issues

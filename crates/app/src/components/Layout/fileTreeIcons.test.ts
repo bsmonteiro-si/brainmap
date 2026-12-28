@@ -14,8 +14,8 @@ describe("getIconForType", () => {
     }
   });
 
-  it("covers all 11 note types", () => {
-    expect(ALL_TYPES).toHaveLength(11);
+  it("covers all 9 note types", () => {
+    expect(ALL_TYPES).toHaveLength(9);
     for (const type of ALL_TYPES) {
       expect(getIconForType(type)).toBeDefined();
     }

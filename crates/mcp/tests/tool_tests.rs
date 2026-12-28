@@ -398,7 +398,7 @@ fn test_config_get() {
 
     let result = call(&mcp, "config_get", serde_json::json!({}));
     assert_eq!(result["success"], true);
-    assert!(result["data"]["note_types"].as_array().unwrap().len() >= 10);
+    assert!(result["data"]["note_types"].as_array().unwrap().len() >= 8);
     // Verify response structure: config has edge_types array
     assert!(
         result["data"]["edge_types"].as_array().is_some(),

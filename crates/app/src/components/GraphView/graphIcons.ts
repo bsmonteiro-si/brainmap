@@ -44,7 +44,7 @@ const NOTE_TYPE_ICON_PATHS: Record<string, SvgElement[]> = {
     ["path", { d: "M16 13H8" }],
     ["path", { d: "M16 17H8" }],
   ],
-  index: [
+  summary: [
     // List
     ["path", { d: "M3 5h.01" }],
     ["path", { d: "M3 12h.01" }],
@@ -52,15 +52,6 @@ const NOTE_TYPE_ICON_PATHS: Record<string, SvgElement[]> = {
     ["path", { d: "M8 5h13" }],
     ["path", { d: "M8 12h13" }],
     ["path", { d: "M8 19h13" }],
-  ],
-  argument: [
-    // MessageSquare
-    [
-      "path",
-      {
-        d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
-      },
-    ],
   ],
   evidence: [
     // FlaskConical
@@ -88,18 +79,6 @@ const NOTE_TYPE_ICON_PATHS: Record<string, SvgElement[]> = {
     // User
     ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }],
     ["circle", { cx: "12", cy: "7", r: "4" }],
-  ],
-  project: [
-    // FolderKanban
-    [
-      "path",
-      {
-        d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z",
-      },
-    ],
-    ["path", { d: "M8 10v4" }],
-    ["path", { d: "M12 10v2" }],
-    ["path", { d: "M16 10v6" }],
   ],
   folder: [
     // Folder

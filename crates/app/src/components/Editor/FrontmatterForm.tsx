@@ -6,8 +6,8 @@ import { ExtraFieldsEditor } from "./ExtraFieldsEditor";
 import { LinksEditor } from "./LinksEditor";
 
 const NOTE_TYPES = [
-  "concept", "book-note", "question", "reference", "index",
-  "argument", "evidence", "experiment", "person", "project",
+  "concept", "book-note", "summary", "question", "reference",
+  "evidence", "experiment", "person",
 ];
 
 const STATUS_OPTIONS = [

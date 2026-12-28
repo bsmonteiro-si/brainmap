@@ -114,8 +114,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openErrors: {},
   dismissedReadFailures: {},
   noteTypes: [
-    "concept", "book-note", "question", "reference", "index",
-    "argument", "evidence", "experiment", "person", "project",
+    "concept", "book-note", "summary", "question", "reference",
+    "evidence", "experiment", "person",
   ],
   edgeTypes: [
     "contains", "part-of", "causes", "supports", "contradicts",

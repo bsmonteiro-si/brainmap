@@ -7,7 +7,7 @@ import { useUndoStore } from "./stores/undoStore";
 import { useNavigationStore } from "./stores/navigationStore";
 import { useSegmentStore } from "./stores/segmentStore";
 import { useAutoSave } from "./hooks/useAutoSave";
-import { useHomeAutoFocus } from "./hooks/useHomeAutoFocus";
+import { useRestoreHomeNote } from "./hooks/useRestoreHomeNote";
 import { useTabStore, isUntitledTab } from "./stores/tabStore";
 import { closeTabAndNavigateNext, saveAndCloseTab } from "./stores/tabActions";
 import { promptUnsavedChanges } from "./stores/unsavedChangesPrompt";
@@ -423,8 +423,8 @@ function App() {
   // Auto-save: debounced save on edit, save on blur, save on note switch
   useAutoSave();
 
-  // Auto-focus graph on home/index note when workspace loads
-  useHomeAutoFocus();
+  // Restore the saved home note when a workspace loads
+  useRestoreHomeNote();
 
   if (!info) {
     return <SegmentPicker />;

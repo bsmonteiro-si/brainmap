@@ -56,7 +56,7 @@ import type { NoteDetail } from "../api/types";
 const arbBody = fc.string({ minLength: 1, maxLength: 100 });
 
 const arbNoteType = fc.constantFrom(
-  "concept", "question", "reference", "book-note", "argument", "evidence",
+  "concept", "question", "reference", "book-note", "summary", "evidence",
 );
 
 const arbStatus = fc.constantFrom("draft", "review", "final");

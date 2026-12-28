@@ -84,7 +84,7 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 1. Read the raw file content to inspect the frontmatter block (between `---` delimiters).
 2. Common issues: missing `title` field, incorrect indentation, tabs instead of spaces, unquoted special characters (`:`, `#`, `@`), unclosed strings, invalid `type` value.
 3. Validate that `links` entries have both `target` and `rel` fields with correct types.
-4. If updating a note, compare your input YAML against the data model spec (`docs/02-data-model.md`): required fields are `title` and `type`; `type` must be one of the 11 valid note types.
+4. If updating a note, compare your input YAML against the data model spec (`docs/02-data-model.md`): required fields are `title` and `type`. `type` can be any non-empty string: do not change one only because it is not in the list of recommended types.
 5. Fix the YAML and retry the operation.
 
 **Example:** A note with frontmatter `tags: concept, rct` (missing list brackets). Fix: change to `tags: [concept, rct]` or use YAML list syntax.
@@ -180,20 +180,19 @@ In the MCP server, errors become `CallToolResult` with `is_error: true`. In the 
 
 **Cause:** A function parameter failed validation. This is a catch-all for bad input that does not fit a more specific error variant.
 
-**Data:** The `String` field describes what was wrong (e.g., `"path must end with .md"`, `"unknown note type: foo"`).
+**Data:** The `String` field describes what was wrong (e.g., `"path must end with .md"`).
 
 **AI action:**
 1. Read the error message carefully — it describes the specific validation failure.
 2. Common causes:
    - Path does not end with `.md` for note operations
-   - Invalid note type (must be one of: concept, book-note, question, reference, index, argument, evidence, experiment, person, project)
    - Invalid edge type (must be one of the 15 defined types)
    - Empty or whitespace-only required field
    - Path traversal attempt (e.g., `"../outside.md"`)
 3. Consult `docs/02-data-model.md` for valid field values.
 4. Fix the input and retry.
 
-**Example:** Calling `node_create` with `type: "blog-post"` which is not a valid note type. Fix: use a valid type like `"reference"` or `"concept"`.
+**Example:** Calling `node_create` with path `"concepts/causation"`. Fix: use `"concepts/causation.md"`.
 
 ---
 
