@@ -18,6 +18,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { formatTable, isTableFormatted, parseCells, parseCellRanges, parseAlignment, DELIM_CELL_RE, type Alignment } from "./tableFormatter";
 import { checkboxState, isChecklist, toggledCheckbox } from "./tableCheckboxes";
+import { withEmDashes } from "../../utils/emDash";
 import { contentSync } from "./contentSync";
 import { scanCallouts } from "./cmCalloutDecorations";
 import { CALLOUT_TYPES, CALLOUT_FALLBACK } from "./calloutTypes";
@@ -192,7 +193,8 @@ export function renderInlineMarkdown(text: string): string {
  * ...) as the edit view draws them outside tables, the text between them with
  * `renderInlineMarkdown`. A citation inside inline code stays literal.
  */
-export function renderTableCell(text: string): string {
+export function renderTableCell(source: string): string {
+  const text = withEmDashes(source);
   const codeSpans: Array<[number, number]> = [];
   for (const code of text.matchAll(/`[^`]+`/g)) codeSpans.push([code.index, code.index + code[0].length]);
 

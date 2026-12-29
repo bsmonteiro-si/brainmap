@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Text } from "@codemirror/state";
+import { EM_DASH } from "../../utils/emDash";
 import { scanFencedBlocks, classifyLines, parseMarkdownTable, renderInlineMarkdown, renderTableCell, TableWidget } from "./cmMarkdownDecorations";
 
 function doc(s: string): Text {
@@ -438,6 +439,13 @@ describe("renderTableCell", () => {
 
   it("keeps a citation inside inline code literal", () => {
     expect(renderTableCell("`[!math x]`")).toBe("<code>[!math x]</code>");
+  });
+
+  it("shows -- as an em dash outside code", () => {
+    expect(renderTableCell("a -- b `c -- d`")).toBe(`a ${EM_DASH} b <code>c -- d</code>`);
+    expect(renderTableCell("[x](a--b.md)")).toBe("[x](a--b.md)");
+    expect(renderTableCell("`c`--d")).toBe(`<code>c</code>${EM_DASH}d`);
+    expect(renderTableCell("[!source e -- f]")).toContain(`e ${EM_DASH} f`);
   });
 
   it("keeps emphasis that wraps a citation", () => {

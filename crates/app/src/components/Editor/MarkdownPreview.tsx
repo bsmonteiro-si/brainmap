@@ -12,6 +12,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { getAPI } from "../../api/bridge";
 import { CALLOUT_TYPES, CALLOUT_FALLBACK, CALLOUT_RE } from "./calloutTypes";
 import { remarkCalloutMerge } from "./remarkCalloutMerge";
+import { remarkEmDash } from "./remarkEmDash";
 import { remarkInlineSource } from "./remarkInlineSource";
 import { preprocessCallouts, encodeLinkSpaces } from "./calloutPreprocess";
 
@@ -185,7 +186,7 @@ interface Props {
   notePath: string;
 }
 
-const remarkPlugins = [remarkGfm, remarkCalloutMerge, remarkInlineSource];
+const remarkPlugins = [remarkGfm, remarkCalloutMerge, remarkEmDash, remarkInlineSource];
 
 interface CalloutInfo {
   type: string;

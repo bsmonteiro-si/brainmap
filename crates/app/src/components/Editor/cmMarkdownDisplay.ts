@@ -6,6 +6,7 @@ import { GFM } from "@lezer/markdown";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { tags } from "@lezer/highlight";
+import { emDashDecorations } from "./cmEmDash";
 import type { ArrowType, BulletStyle } from "../../stores/uiStore";
 import { buildCodeHighlight, resolveCodeTheme } from "./cmCodeHighlight";
 import { calloutDecorations } from "./cmCalloutDecorations";
@@ -101,7 +102,7 @@ export function markdownLanguageExtensions(opts: { isDark: boolean; codeTheme: s
 
 /**
  * Line and inline decorations: callouts, list spacing, tables and citations,
- * checkboxes, bullets, ordered markers and arrow ligatures. `font.sizePx` is
+ * checkboxes, bullets, ordered markers, em dashes and arrow ligatures. `font.sizePx` is
  * the laid-out size (editor font size times UI zoom), see cmListSpacing.
  */
 export function markdownDecorationExtensions(opts: {
@@ -117,6 +118,7 @@ export function markdownDecorationExtensions(opts: {
     checkboxDecorations(),
     bulletDecorations(opts.bulletStyle),
     orderedListDecorations(),
+    emDashDecorations(),
     ...(opts.arrowLigatures && opts.arrowEnabledTypes.length > 0
       ? [arrowDecorations(opts.arrowEnabledTypes)]
       : []),

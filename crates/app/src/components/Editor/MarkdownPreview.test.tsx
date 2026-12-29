@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MarkdownPreview, extractCalloutFromChildren } from "./MarkdownPreview";
 import React from "react";
+import { EM_DASH } from "../../utils/emDash";
 
 // Mock the stores
 vi.mock("../../stores/graphStore", () => ({
@@ -32,6 +33,32 @@ describe("MarkdownPreview", () => {
     (useEditorStore.getState as ReturnType<typeof vi.fn>) = vi.fn(() => ({
       openNote,
     }));
+  });
+
+  it("shows -- as an em dash in text, and not in code, links or math", () => {
+    const { container } = render(
+      <MarkdownPreview
+        content={"# T -- U\n\na -- b `c -- d` [e](x--y.md) [!source f -- g]\n\n| h -- i |\n| --- |\n| j |\n\n> [!math]\n> k -- l\n\n> + z -- w\n\ntext\n\n> [!source] m -- n"}
+        notePath="a.md"
+      />,
+    );
+    const text = container.textContent!;
+
+    for (const shown of ["T # U", "a # b", "f # g", "h # i", "m # n"]) expect(text).toContain(shown.replace("#", EM_DASH));
+    expect(container.querySelector("code")!.textContent).toBe("c -- d");
+    expect(screen.getByText("e").getAttribute("href")).toBe("x--y.md");
+    // The second quote belongs to the math callout.
+    expect(screen.getByText(/k -- l.*z -- w/)).toBeTruthy();
+  });
+
+  it("decides on dashes as the edit view does", () => {
+    const { container } = render(
+      <MarkdownPreview content={"a \\-- b\n\n**c**--d\n\n`e`--f\n\nword--[g](dir/x.md)\n\n> h\n> i -- j &amp; k"} notePath="a.md" />,
+    );
+
+    expect([...container.querySelectorAll("p")].map((p) => p.textContent!.replaceAll(EM_DASH, "#"))).toEqual([
+      "a -- b", "c#d", "e#f", "word#g", "h\ni # j & k",
+    ]);
   });
 
   it("navigates on Cmd+Click for .md links", () => {

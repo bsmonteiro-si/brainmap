@@ -2,6 +2,11 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Editor: Em Dashes
+
+- `--` shows as an em dash in the edit view, in tables and in the preview. The file keeps the two hyphens, and the edit view shows them on the cursor's line, as with the arrows.
+- Code, link addresses, math, command options such as `--flag`, paths and anchors stay as written. The rule is in `utils/emDash.ts`, shared by the three views.
+
 ## Editor: Find and Replace Bar
 
 - Find now opens as a bar across the top of the editor, with a wide field, instead of a row of small controls at the bottom. `Cmd+F` opens find and `Cmd+R` opens find with replace; the arrow on the left shows or hides replace.

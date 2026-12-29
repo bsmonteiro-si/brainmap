@@ -18,6 +18,7 @@ import { keymap } from "@codemirror/view";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { CALLOUT_TYPES, CALLOUT_FALLBACK } from "./calloutTypes";
+import { withEmDashes } from "../../utils/emDash";
 
 // ---------------------------------------------------------------------------
 // Regexes (same as calloutPreprocess.ts)
@@ -300,7 +301,7 @@ class CalloutHeaderWidget extends WidgetType {
     if (this.title) {
       const titleSpan = document.createElement("span");
       titleSpan.className = "cm-callout-widget-title";
-      titleSpan.textContent = this.title;
+      titleSpan.textContent = this.type === "math" ? this.title : withEmDashes(this.title);
       wrapper.appendChild(titleSpan);
     }
 
