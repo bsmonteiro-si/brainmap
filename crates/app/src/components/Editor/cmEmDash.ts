@@ -29,6 +29,8 @@ class EmDashWidget extends WidgetType {
 }
 
 const emDash = Decoration.replace({ widget: new EmDashWidget() });
+/** Gives a dash that is in the file the same width as one drawn for `--`. */
+const wideDash = Decoration.mark({ class: "cm-em-dash" });
 
 function isVerbatim(state: EditorState, pos: number): boolean {
   for (let node = syntaxTree(state).resolveInner(pos, 1); node.parent; node = node.parent) {
@@ -52,21 +54,50 @@ export function scanEmDashes(state: EditorState): number[] {
   return found.filter((pos) => !math.some((c) => pos >= c.headerFrom && pos <= c.closingLineTo));
 }
 
-interface EmDashes { positions: number[]; cursorLine: number; decos: DecorationSet }
+/** Positions of the em dashes in the text, in document order. Not those in code
+ * or in a table's source, where the columns line up. */
+export function scanWrittenEmDashes(state: EditorState): number[] {
+  const found: number[] = [];
+  for (let n = 1; n <= state.doc.lines; n++) {
+    const line = state.doc.line(n);
+    for (let at = line.text.indexOf(EM_DASH); at >= 0; at = line.text.indexOf(EM_DASH, at + 1)) {
+      const pos = line.from + at;
+      if (!isVerbatim(state, pos) && !isInTable(state, pos)) found.push(pos);
+    }
+  }
+  return found;
+}
 
-function build(state: EditorState, positions: number[]): EmDashes {
+function isInTable(state: EditorState, pos: number): boolean {
+  for (let node = syntaxTree(state).resolveInner(pos, 1); node.parent; node = node.parent) {
+    if (node.name === "Table") return true;
+  }
+  return false;
+}
+
+interface Positions { hyphens: number[]; written: number[] }
+interface EmDashes { positions: Positions; cursorLine: number; decos: DecorationSet }
+
+function scan(state: EditorState): Positions {
+  return { hyphens: scanEmDashes(state), written: scanWrittenEmDashes(state) };
+}
+
+function build(state: EditorState, positions: Positions): EmDashes {
   const line = state.doc.lineAt(state.selection.main.head);
-  const shown = positions.filter((pos) => pos < line.from || pos > line.to);
-  return { positions, cursorLine: line.number, decos: Decoration.set(shown.map((pos) => emDash.range(pos, pos + 2))) };
+  const decos = [
+    ...positions.hyphens.filter((pos) => pos < line.from || pos > line.to).map((pos) => emDash.range(pos, pos + 2)),
+    ...positions.written.map((pos) => wideDash.range(pos, pos + 1)),
+  ];
+  return { positions, cursorLine: line.number, decos: Decoration.set(decos, true) };
 }
 
 /** Shows `--` as an em dash, except on the cursor's line, like the arrows. */
 export function emDashDecorations(): Extension {
   return StateField.define<EmDashes>({
-    create: (state) => build(state, scanEmDashes(state)),
+    create: (state) => build(state, scan(state)),
     update(value, tr) {
       if (tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
-        return build(tr.state, scanEmDashes(tr.state));
+        return build(tr.state, scan(tr.state));
       }
       const cursorLine = tr.state.doc.lineAt(tr.state.selection.main.head).number;
       return cursorLine === value.cursorLine ? value : build(tr.state, value.positions);

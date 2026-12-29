@@ -7,7 +7,7 @@ vi.mock("../../utils/logger", () => ({
 }));
 
 import { EM_DASH } from "../../utils/emDash";
-import { scanEmDashes } from "./cmEmDash";
+import { scanEmDashes, scanWrittenEmDashes } from "./cmEmDash";
 import { markdownDecorationExtensions, markdownLanguageExtensions } from "./cmMarkdownDisplay";
 
 let view: EditorView | undefined;
@@ -70,6 +70,22 @@ describe("em dashes in the editor", () => {
     ["a table rule", "| a | b |\n| -- | -- |\n| c | d |"],
   ])("leaves %s as it is", (_name, doc) => {
     expect(scanEmDashes(state("\n" + doc))).toEqual([]);
+  });
+
+  it("widens the dashes written in the text, on the cursor's line too", () => {
+    mount(`a ${EM_DASH} b\nc ${EM_DASH} d -- e`);
+
+    const wide = [...view!.contentDOM.querySelectorAll(".cm-em-dash")].map((e) => e.textContent);
+
+    expect(wide).toEqual([EM_DASH, EM_DASH, EM_DASH]);
+    expect(lines()).toEqual([`a ${EM_DASH} b`, `c ${EM_DASH} d ${EM_DASH} e`]);
+  });
+
+  it.each([
+    ["code", `\`a ${EM_DASH} b\`\n\n\`\`\`\na ${EM_DASH} b\n\`\`\``],
+    ["the source of a table", `| a ${EM_DASH} b |\n| --- |\n| c |`],
+  ])("keeps the width of the dashes in %s", (_name, doc) => {
+    expect(scanWrittenEmDashes(state(doc))).toEqual([]);
   });
 
   it("corrects itself when the rest of a long file is parsed", () => {

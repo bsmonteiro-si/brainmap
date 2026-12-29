@@ -4,7 +4,7 @@ Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
 ## Editor: Em Dashes
 
-- `--` shows as an em dash in the edit view, in tables and in the preview. The dash is as wide as the text is high also with a monospaced font, which would fit it in one column. The file keeps the two hyphens, and the edit view shows them on the cursor's line, as with the arrows.
+- `--` shows as an em dash in the edit view, in tables and in the preview. The dash is as wide as the text is high also with a monospaced font, which would fit it in one column. An em dash already in the text has the same width, except in code and in the source of a table, where the columns line up. The file keeps the two hyphens, and the edit view shows them on the cursor's line, as with the arrows.
 - Code, link addresses, math, command options such as `--flag`, paths and anchors stay as written. The rule is in `utils/emDash.ts`, shared by the three views.
 
 ## Editor: Find and Replace Bar
