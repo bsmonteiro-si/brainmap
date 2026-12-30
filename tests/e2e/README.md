@@ -121,7 +121,7 @@ Tauri v2 does NOT expose `window.__TAURI__`. The IPC bridge is at `window.__TAUR
 window.__TAURI__.core.invoke('open_workspace', { root: path })
 
 // Correct (Tauri v2):
-window.__TAURI_INTERNALS__.invoke('open_workspace', { path })
+window.__TAURI_INTERNALS__.invoke('open_workspace', { path, create: false })
 // Loading does not make it the active workspace:
 window.__TAURI_INTERNALS__.invoke('switch_workspace', { root: path })
 ```

@@ -20,8 +20,8 @@ import type {
 } from "./types";
 
 export class TauriBridge implements BrainMapAPI {
-  async openWorkspace(path: string): Promise<WorkspaceInfo> {
-    return invoke<WorkspaceInfo>("open_workspace", { path });
+  async openWorkspace(path: string, opts?: { create?: boolean }): Promise<WorkspaceInfo> {
+    return invoke<WorkspaceInfo>("open_workspace", { path, create: opts?.create ?? false });
   }
 
   async switchWorkspace(root: string): Promise<WorkspaceInfo> {

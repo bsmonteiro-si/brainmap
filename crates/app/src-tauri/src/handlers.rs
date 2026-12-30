@@ -29,6 +29,18 @@ pub const MAX_CSV_FILE_SIZE_BYTES: u64 = 50 * 1024 * 1024;
 /// Error-message prefix returned when a CSV file exceeds `MAX_CSV_FILE_SIZE_BYTES`.
 pub const CSV_FILE_TOO_LARGE_TAG: &str = "CSV_FILE_TOO_LARGE";
 
+/// Checks that the folder at `path` exists, creating it when `create` is set.
+pub fn ensure_workspace_dir(path: &str, create: bool) -> Result<(), String> {
+    let dir = std::path::Path::new(path);
+    if dir.try_exists().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    if !create {
+        return Err(format!("Folder not found: {path}"));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())
+}
+
 /// Open a workspace and return its info.
 /// Uses `open_or_init` which loads from the exact path (no ancestor walk-up)
 /// and auto-initializes if `.brainmap` doesn't exist.
@@ -2311,6 +2323,21 @@ mod tests {
         assert!(info.node_count == 0 || info.node_count >= 0); // just verifying it succeeds
         assert!(ws.root.exists());
         assert!(fresh.join(".brainmap").exists());
+    }
+
+    #[test]
+    fn ensure_workspace_dir_creates_only_when_allowed() {
+        let dir = TempDir::new().unwrap();
+        let missing = dir.path().join("gone");
+        let path = missing.to_str().unwrap();
+
+        let err = ensure_workspace_dir(path, false).unwrap_err();
+        assert!(err.contains("Folder not found"), "{err}");
+        assert!(!missing.exists());
+
+        ensure_workspace_dir(path, true).unwrap();
+        assert!(missing.is_dir());
+        ensure_workspace_dir(path, false).unwrap();
     }
 
     // ── Path validation ───────────────────────────────────────────

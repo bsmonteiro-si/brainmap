@@ -411,7 +411,7 @@ export function CreateNoteDialog() {
 
   return (
     <div style={overlayStyle} onClick={handleOverlayClick}>
-      <div style={boxStyle} onKeyDown={handleKeyDown}>
+      <div role="dialog" aria-modal="true" aria-label={headingText} style={boxStyle} onKeyDown={handleKeyDown}>
         <h2 style={headingStyle}>{headingText}</h2>
 
         {showModeToggle && (

@@ -50,11 +50,11 @@ export function UnsavedChangesDialog() {
 
   return (
     <div style={overlayStyle} onClick={(e) => { if (e.target === e.currentTarget) resolveUnsavedChanges("cancel"); }}>
-      <div style={boxStyle}>
+      <div role="dialog" aria-modal="true" aria-label="Unsaved changes" style={boxStyle}>
         {unsavableFiles ? (
           <>
             <p style={{ fontSize: 14, color: "var(--text-primary)", margin: 0, overflowWrap: "anywhere" }}>
-              These edits could not be saved: <strong>{unsavableFiles.join(", ")}</strong>
+              These edits are not saved: <strong>{unsavableFiles.join(", ")}</strong>
             </p>
             <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>
               If you close now, they are lost.

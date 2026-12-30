@@ -213,7 +213,7 @@ export function ConfirmDeleteDialog({ target, onConfirm, onCancel }: Props) {
 
   return (
     <div style={overlayStyle} onClick={handleOverlayClick}>
-      <div style={boxStyle} onKeyDown={handleKeyDown} tabIndex={-1} ref={(el) => el?.focus()}>
+      <div role="dialog" aria-modal="true" aria-label="Delete" style={boxStyle} onKeyDown={handleKeyDown} tabIndex={-1} ref={(el) => el?.focus()}>
         <h2 style={headingStyle}>
           Delete {target.isFolder ? "folder" : ""} "{target.name}"?
         </h2>

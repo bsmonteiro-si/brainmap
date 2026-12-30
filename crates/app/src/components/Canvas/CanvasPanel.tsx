@@ -3,6 +3,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { LayoutDashboard, Plus, ChevronDown } from "lucide-react";
 import { useUIStore } from "../../stores/uiStore";
 import { useGraphStore } from "../../stores/graphStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CanvasEditorInner } from "../Editor/CanvasEditor";
 
 export function CanvasPanel() {
@@ -11,6 +12,7 @@ export function CanvasPanel() {
   const canvasPanelFontFamily = useUIStore((s) => s.canvasPanelFontFamily);
   const canvasPanelFontSize = useUIStore((s) => s.canvasPanelFontSize);
   const workspaceFiles = useGraphStore((s) => s.workspaceFiles);
+  const root = useWorkspaceStore((s) => s.info?.root);
   const [showPicker, setShowPicker] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
 
@@ -104,7 +106,7 @@ export function CanvasPanel() {
       </div>
       <div className="canvas-panel-body" onMouseDownCapture={showPicker ? closePicker : undefined}>
         {activeCanvasPath ? (
-          <ReactFlowProvider key={activeCanvasPath}>
+          <ReactFlowProvider key={`${root}:${activeCanvasPath}`}>
             <CanvasEditorInner path={activeCanvasPath} />
           </ReactFlowProvider>
         ) : (

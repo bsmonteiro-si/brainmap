@@ -58,6 +58,15 @@ export async function mayDropTabs(tabs: TabState[]): Promise<boolean> {
   return confirmDiscardEdits(unsaved.map((t) => t.title));
 }
 
+/** Call before closing a segment with `tabs`. Also counts the untitled tabs with
+ * text, which closing the segment drops, and `drawings` that could not be saved. */
+export async function mayDropSegment(tabs: TabState[], drawings: string[]): Promise<boolean> {
+  const untitled = tabs.filter((t) => t.kind === "untitled" && (t.editedBody ?? "").trim() !== "");
+  const unsaved = [...tabsWithUnsavedEdits(tabs), ...untitled].map((t) => t.title);
+  if (unsaved.length + drawings.length === 0) return true;
+  return confirmDiscardEdits([...unsaved, ...drawings]);
+}
+
 /** Saves the open buffer if it is one of the tabs about to close, then asks
  * about what is still unsaved in any of them. Returns false when they must stay
  * open, also because the user went to another segment meanwhile. */

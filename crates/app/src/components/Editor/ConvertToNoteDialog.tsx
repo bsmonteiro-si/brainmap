@@ -171,7 +171,7 @@ export function ConvertToNoteDialog() {
 
   return (
     <div style={overlayStyle} onClick={handleOverlayClick}>
-      <div style={boxStyle} onKeyDown={handleKeyDown}>
+      <div role="dialog" aria-modal="true" aria-label="Convert to note" style={boxStyle} onKeyDown={handleKeyDown}>
         <h2 style={headingStyle}>Convert to Note</h2>
 
         <div style={fieldGroupStyle}>

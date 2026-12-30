@@ -2,6 +2,18 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Segment Tabs
+
+- Open segments show as tabs in a bar across the top of the window, in the three header layouts. The bar appears with the second open segment. A click switches, the close button or a middle click closes, dragging reorders, and `+` opens another folder. `Cmd+Shift+[` and `Cmd+Shift+]` go to the previous and the next tab.
+- A segment that is loading has its tab from the start, marked "Opening…". Clicking the tab of the current segment during a load keeps it on screen, and closing the tab of a loading segment cancels it.
+- The app starts with the tabs of the last session. Only the segment used last is loaded; the others load when their tab is clicked. The file tabs inside a segment are not restored.
+- Opening a segment whose folder no longer exists shows an error. Before, the folder was created again, empty. The "Create Folder as Segment" forms still create it.
+- Fixed: a canvas or drawing edited less than 1.5 s before a segment switch was saved into the other segment, over a file with the same path. Drawings are now saved before the switch, and a drawing that cannot be saved keeps its segment on screen.
+- Fixed: an edit to a canvas or drawing made while a slow save was running stayed unsaved until the next edit.
+- Fixed: two segments with the same canvas, drawing, PDF, image, video or CSV path open showed the file of the first one in both.
+- Fixed: closing a segment dropped the text of its untitled tabs without asking.
+- How it works: `docs/06-architecture.md` § Segment tabs.
+
 ## Editor: Em Dashes
 
 - `--` shows as an em dash in the edit view, in tables and in the preview. The dash is as wide as the text is high also with a monospaced font, which would fit it in one column. An em dash already in the text has the same width, except in code and in the source of a table, where the columns line up. The file keeps the two hyphens, and the edit view shows them on the cursor's line, as with the arrows.

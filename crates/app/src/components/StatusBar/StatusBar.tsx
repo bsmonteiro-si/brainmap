@@ -4,12 +4,8 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useSegmentStore } from "../../stores/segmentStore";
 import { useUIStore } from "../../stores/uiStore";
+import { pickFolderAsSegment } from "../../stores/segmentActions";
 import { pickFolder } from "../../api/pickFolder";
-
-function nameFromPath(path: string): string {
-  const basename = path.split("/").filter(Boolean).pop();
-  return basename || path;
-}
 
 // ── Standalone SegmentSwitcher ───────────────────────────────────────────────
 // Reusable in all three header layout modes.
@@ -74,16 +70,7 @@ export function SegmentSwitcher({ compact }: { compact?: boolean } = {}) {
 
   const handleAddSegment = async () => {
     setDropdownOpen(false);
-    let path: string | null;
-    try {
-      path = await pickFolder();
-    } catch {
-      return;
-    }
-    if (!path) return;
-    const name = nameFromPath(path);
-    const { segment } = addSegment(name, path);
-    await switchSegment(segment.id);
+    await pickFolderAsSegment();
   };
 
   const handleCreatePathChange = (value: string) => {
@@ -113,7 +100,7 @@ export function SegmentSwitcher({ compact }: { compact?: boolean } = {}) {
     setCreateName("");
     setCreatePath("");
     setCreateNameTouched(false);
-    await switchSegment(segment.id);
+    await switchSegment(segment.id, { create: true });
   };
 
   return (

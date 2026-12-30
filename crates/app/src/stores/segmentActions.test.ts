@@ -21,7 +21,7 @@ vi.mock("../utils/logger", () => ({
 import { useSegmentStore } from "./segmentStore";
 import { useWorkspaceStore } from "./workspaceStore";
 import { useGraphStore } from "./graphStore";
-import { openSegmentByPath, openFolderAsSegment } from "./segmentActions";
+import { openSegmentByPath, openFolderAsSegment, restoreLastSegment, showNeighborSegment } from "./segmentActions";
 
 const FAKE_INFO = { name: "Test", root: "/ws/test", node_count: 3, edge_count: 1, read_failures: [] };
 const FAKE_STATS = { node_count: 3, edge_count: 1, nodes_by_type: {}, edges_by_rel: {}, edges_by_kind: {}, orphan_count: 0 };
@@ -38,6 +38,7 @@ function resetStores() {
     isLoading: false,
     error: null,
     switchInProgress: false,
+    requestedSegmentId: null,
   });
   useGraphStore.getState().reset();
 }
@@ -70,7 +71,7 @@ describe("segmentActions", () => {
 
       const wsState = useWorkspaceStore.getState();
       expect(wsState.info).toEqual(FAKE_INFO);
-      expect(mockApi.openWorkspace).toHaveBeenCalledWith("/ws/test");
+      expect(mockApi.openWorkspace).toHaveBeenCalledWith("/ws/test", { create: undefined });
 
       const segState = useSegmentStore.getState();
       expect(segState.activeSegmentId).toBe(segment.id);
@@ -112,6 +113,42 @@ describe("segmentActions", () => {
       expect(mockApi.openWorkspace).not.toHaveBeenCalled();
       expect(mockApi.switchWorkspace).not.toHaveBeenCalled();
     });
+  });
+
+  describe("restoreLastSegment", () => {
+    it("opens only the segment used last, without creating its folder", async () => {
+      const at = (day: string) => `2026-12-${day}T00:00:00.000Z`;
+      const segment = (id: string, lastOpenedAt: string) => ({ id, name: id, path: `/ws/${id}`, lastOpenedAt, createdAt: at("01") });
+      useSegmentStore.setState({
+        segments: [segment("a", at("10")), segment("b", at("12")), segment("c", at("11")), segment("closed", at("20"))],
+        openSegmentIds: ["a", "b", "c"],
+      });
+
+      await restoreLastSegment();
+
+      expect(mockApi.openWorkspace.mock.calls).toEqual([["/ws/b", { create: undefined }]]);
+      expect(useSegmentStore.getState()).toMatchObject({ activeSegmentId: "b", openSegmentIds: ["a", "b", "c"] });
+    });
+
+    it("stays on the home screen when no tab was open", async () => {
+      useSegmentStore.getState().addSegment("Test", "/ws/test");
+      await restoreLastSegment();
+      expect(mockApi.openWorkspace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("showNeighborSegment", () => {
+    it.each([["first", -1, "third"], ["first", 1, "second"], ["third", 1, "first"]] as const)(
+      "goes from the %s tab by %i to the %s", async (from, step, to) => {
+        const idOf = Object.fromEntries(["first", "second", "third"].map((name) =>
+          [name, useSegmentStore.getState().addSegment(name, `/ws/${name}`).segment.id]));
+        useSegmentStore.setState({ activeSegmentId: idOf[from], openSegmentIds: Object.values(idOf) });
+        useWorkspaceStore.setState({ info: { ...FAKE_INFO, root: `/ws/${from}` } });
+
+        await showNeighborSegment(step);
+
+        expect(useSegmentStore.getState().activeSegmentId).toBe(idOf[to]);
+      });
   });
 
   describe("openFolderAsSegment", () => {

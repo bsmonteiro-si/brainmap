@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, onTestFinished, vi } from "vitest";
 import type { ReadFailure, WorkspaceInfo } from "../api/types";
 
 /** Backend stand-in that keeps the state the real one keeps: which roots are
@@ -7,6 +7,7 @@ const backend = {
   loaded: new Set<string>(),
   activeRoot: null as string | null,
   loads: new Map<string, { resolve: () => void; reject: (e: Error) => void }>(),
+  missing: new Set<string>(),
   failures: [] as ReadFailure[],
 };
 
@@ -15,7 +16,8 @@ function info(root: string): WorkspaceInfo {
 }
 
 const mockApi = {
-  openWorkspace: vi.fn((path: string) => {
+  openWorkspace: vi.fn((path: string, opts?: { create?: boolean }) => {
+    if (backend.missing.has(path) && !opts?.create) return Promise.reject(new Error(`Folder not found: ${path}`));
     if (backend.loaded.has(path)) return Promise.resolve(info(path));
     return new Promise<WorkspaceInfo>((resolve, reject) => {
       backend.loads.set(path, {
@@ -30,7 +32,7 @@ const mockApi = {
     return info(root);
   }),
   closeWorkspace: vi.fn(async (root: string) => {
-    backend.loaded.delete(root);
+    if (!backend.loaded.delete(root)) throw new Error(`No workspace open at ${root}`);
     if (backend.activeRoot === root) backend.activeRoot = null;
   }),
   refreshWorkspace: vi.fn(),
@@ -49,7 +51,7 @@ vi.mock("../utils/logger", () => ({
 }));
 
 import { useSegmentStore } from "./segmentStore";
-import { markSegmentOutdated, useWorkspaceStore } from "./workspaceStore";
+import { markSegmentOutdated, segmentIdOfRoot, useWorkspaceStore } from "./workspaceStore";
 import { useGraphStore } from "./graphStore";
 import { useEditorStore } from "./editorStore";
 import { useUndoStore } from "./undoStore";
@@ -57,7 +59,8 @@ import { useTabStore } from "./tabStore";
 import { useUIStore } from "./uiStore";
 import { resolveUnsavedChanges } from "./unsavedChangesPrompt";
 import { clearAllCachedState } from "./segmentStateCache";
-import { openSegmentByPath } from "./segmentActions";
+import { openSegmentByPath, showNeighborSegment } from "./segmentActions";
+import { isWritable, registerDrawing } from "./drawingSaves";
 
 const NOTE = {
   path: "a.md", title: "A", note_type: "concept", tags: [], status: null, created: "2026-01-01",
@@ -82,6 +85,15 @@ async function open(path: string) {
   const opened = openSegmentByPath(path);
   if (!backend.loaded.has(path)) await finishLoad(path);
   return opened;
+}
+
+/** Returns the function that closes it. */
+function openDialog() {
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  document.body.append(dialog);
+  onTestFinished(() => dialog.remove());
+  return () => dialog.remove();
 }
 
 /** Types into a.md, whose saves fail. */
@@ -112,6 +124,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   backend.loaded.clear();
   backend.loads.clear();
+  backend.missing.clear();
   backend.activeRoot = null;
   backend.failures = [];
   clearAllCachedState();
@@ -122,7 +135,7 @@ beforeEach(() => {
   useSegmentStore.setState({ segments: [], activeSegmentId: null, openSegmentIds: [] });
   useWorkspaceStore.setState({
     info: null, stats: null, isLoading: false, error: null, switchInProgress: false,
-    openingPaths: [], openErrors: {}, dismissedReadFailures: {},
+    openingPaths: [], openErrors: {}, dismissedReadFailures: {}, requestedSegmentId: null,
   });
   mockApi.getStats.mockResolvedValue(STATS);
   mockApi.getGraphTopology.mockResolvedValue({ nodes: [], edges: [] });
@@ -216,6 +229,332 @@ describe("opening a segment while another one loads", () => {
 
     expect(ws().openErrors).toEqual({});
     expectShown("/slow");
+  });
+});
+
+describe("segment tabs", () => {
+  const tabs = () => seg().getOpenSegments().map((s) => s.path);
+  /** Tabs of the last session, none of them loaded. */
+  const restoreTabs = (...paths: string[]) => useSegmentStore.setState({ openSegmentIds: paths.map(idOf) });
+
+  it("shows a tab while the segment loads, and drops it if the load fails", async () => {
+    await open("/fast");
+    const slow = openSegmentByPath("/slow");
+    expect(tabs()).toEqual(["/fast", "/slow"]);
+
+    await finishLoad("/slow", new Error("disk"));
+    await slow;
+
+    expect(tabs()).toEqual(["/fast"]);
+  });
+
+  it("keeps a restored tab whose folder is missing", async () => {
+    await open("/fast");
+    restoreTabs("/fast", "/slow");
+    backend.missing.add("/slow");
+
+    expect((await openSegmentByPath("/slow")).status).toBe("failed");
+
+    expectShown("/fast");
+    expect(tabs()).toEqual(["/fast", "/slow"]);
+  });
+
+  it("creates a missing folder only when asked to", async () => {
+    backend.missing.add("/slow");
+    expect((await openSegmentByPath("/slow")).status).toBe("failed");
+
+    const created = openSegmentByPath("/slow", { create: true });
+    await finishLoad("/slow");
+
+    expect(await created).toEqual({ status: "opened" });
+  });
+
+  it("goes past a tab that does not load with the keyboard", async () => {
+    await open("/other");
+    await open("/fast");
+    restoreTabs("/fast", "/slow", "/other");
+    backend.missing.add("/slow");
+
+    await showNeighborSegment(1);
+    expectShown("/fast");
+    await showNeighborSegment(1);
+
+    expectShown("/other");
+  });
+
+  it("goes to the last tab clicked while another one was being shown", async () => {
+    for (const path of ["/other", "/slow", "/fast"]) await open(path);
+    let finishStats!: (value: typeof STATS) => void;
+    mockApi.getStats.mockReturnValueOnce(new Promise((resolve) => { finishStats = resolve; }));
+    const first = openSegmentByPath("/slow");
+    await vi.waitFor(() => expect(backend.activeRoot).toBe("/slow"));
+
+    const later = [openSegmentByPath("/fast"), openSegmentByPath("/other")];
+    finishStats(STATS);
+    await Promise.all([first, ...later]);
+
+    expectShown("/other");
+  });
+
+  it.each([["ends", undefined], ["fails", new Error("disk")]])(
+    "forgets a segment closed while it was loading, when the load %s", async (_, error) => {
+      await open("/fast");
+      const slow = openSegmentByPath("/slow");
+      await vi.waitFor(() => expect(backend.loads.has("/slow")).toBe(true));
+      await ws().closeSegment(idOf("/slow"));
+      expect(tabs()).toEqual(["/fast"]);
+
+      await finishLoad("/slow", error);
+
+      expect(await slow).toEqual({ status: "superseded" });
+      expectShown("/fast");
+      expect(tabs()).toEqual(["/fast"]);
+      expect(backend.loaded.has("/slow")).toBe(false);
+      expect(ws().openErrors).toEqual({});
+      expect(useUndoStore.getState().toastMessage).toBeNull();
+    });
+
+  it("stays on the current segment when the user goes back to its tab during a load", async () => {
+    await open("/fast");
+    const slow = openSegmentByPath("/slow");
+    await openSegmentByPath("/fast");
+
+    await finishLoad("/slow");
+
+    expect(await slow).toEqual({ status: "superseded" });
+    expectShown("/fast");
+    expect(tabs()).toEqual(["/fast", "/slow"]);
+  });
+
+  it("goes to the nearest loaded segment when the active one closes", async () => {
+    await open("/slow");
+    await open("/other");
+    await open("/fast");
+    // Order: /other, /fast (active), one not loaded, /slow
+    seg().addSegment("unloaded", "/unloaded");
+    restoreTabs("/other", "/fast", "/unloaded", "/slow");
+
+    await ws().closeSegment(idOf("/fast"));
+
+    expectShown("/slow");
+    expect(tabs()).toEqual(["/other", "/unloaded", "/slow"]);
+  });
+
+  it("closes at once when the other tabs are not loaded, then opens the nearest", async () => {
+    await open("/fast");
+    restoreTabs("/other", "/fast", "/slow");
+
+    const closing = ws().closeSegment(idOf("/fast"));
+    await vi.waitFor(() => expect(backend.loads.has("/slow")).toBe(true));
+    expectShown(null);
+    expect(backend.loaded.has("/fast")).toBe(false);
+    await finishLoad("/slow");
+    await closing;
+
+    expectShown("/slow");
+    expect(tabs()).toEqual(["/other", "/slow"]);
+  });
+
+  it("still shows the segment the user asked for when another tab closes meanwhile", async () => {
+    await open("/other");
+    await open("/fast");
+    const slow = openSegmentByPath("/slow");
+    await ws().closeSegment(idOf("/fast"));
+    expectShown("/other");
+
+    await finishLoad("/slow");
+    await slow;
+
+    expectShown("/slow");
+  });
+
+  it("does not open a neighbor when the user is already waiting for a segment", async () => {
+    await open("/fast");
+    restoreTabs("/fast", "/other");
+    const slow = openSegmentByPath("/slow");
+
+    await ws().closeSegment(idOf("/fast"));
+    await finishLoad("/slow");
+    await slow;
+
+    expectShown("/slow");
+    expect(backend.loads.has("/other")).toBe(false);
+  });
+
+  it("does not open a neighbor over a segment that is about to show", async () => {
+    await open("/fast");
+    restoreTabs("/fast", "/other");
+    const slow = openSegmentByPath("/slow");
+    await vi.waitFor(() => expect(backend.loads.has("/slow")).toBe(true));
+    let finishStats!: (value: typeof STATS) => void;
+    mockApi.closeWorkspace.mockImplementationOnce(async (root: string) => {
+      backend.loaded.delete(root);
+      mockApi.getStats.mockReturnValueOnce(new Promise((resolve) => { finishStats = resolve; }));
+      await finishLoad("/slow");
+      await vi.waitFor(() => expect(ws().switchInProgress).toBe(true));
+    });
+
+    await ws().closeSegment(idOf("/fast"));
+    await vi.waitFor(() => expect(finishStats).toBeDefined());
+    finishStats(STATS);
+    await slow;
+
+    expectShown("/slow");
+    expect(backend.loads.has("/other")).toBe(false);
+  });
+
+  it("does not take the screen while a dialog of the current segment is open", async () => {
+    await open("/fast");
+    const slow = openSegmentByPath("/slow");
+    const closeDialog = openDialog();
+    await finishLoad("/slow");
+    await new Promise((r) => setTimeout(r, 150));
+    expectShown("/fast");
+
+    closeDialog();
+    await slow;
+
+    expectShown("/slow");
+  });
+
+  it("shows the segment asked for when its load ends behind the prompt of the one closing", async () => {
+    await open("/fast");
+    restoreTabs("/fast", "/other");
+    await editUnsavableNote();
+    const slow = openSegmentByPath("/slow");
+    await vi.waitFor(() => expect(backend.loads.has("/slow")).toBe(true));
+    const closing = ws().closeSegment(idOf("/fast"));
+    await vi.waitFor(() => expect(useUIStore.getState().unsavableFiles).toEqual(["A"]));
+    const closeDialog = openDialog();
+    await finishLoad("/slow");
+    await new Promise((r) => setTimeout(r, 100));
+
+    resolveUnsavedChanges("discard");
+    closeDialog();
+    await Promise.all([closing, slow]);
+
+    expectShown("/slow");
+    expect(backend.loads.has("/other")).toBe(false);
+  });
+
+  it.each(["before the switch", "while the drawings are saved"])(
+    "keeps a loaded segment waiting for a dialog opened %s", async (when) => {
+      await open("/slow");
+      await open("/fast");
+      let closeDialog = () => {};
+      if (when === "before the switch") closeDialog = openDialog();
+      else {
+        const save = vi.fn(async () => true).mockImplementationOnce(async () => {
+          closeDialog = openDialog();
+          return true;
+        });
+        onTestFinished(registerDrawing({ path: "a.canvas", save }));
+      }
+
+      const switching = openSegmentByPath("/slow");
+      await new Promise((r) => setTimeout(r, 200));
+      expectShown("/fast");
+      closeDialog();
+      await switching;
+
+      expectShown("/slow");
+    });
+
+  it("waits for a note save that starts while the drawings are saved", async () => {
+    await open("/slow");
+    await open("/fast");
+    await editUnsavableNote();
+    let finishSave!: () => void;
+    onTestFinished(registerDrawing({ path: "a.canvas", save: async () => {
+      mockApi.updateNote.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve; }));
+      void useEditorStore.getState().saveNote({ background: true });
+      return true;
+    } }));
+
+    const switching = openSegmentByPath("/slow");
+    await vi.waitFor(() => expect(finishSave).toBeDefined());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(backend.activeRoot).toBe("/fast");
+
+    finishSave();
+    await switching;
+    expectShown("/slow");
+  });
+
+  it("finds a segment by the real path of its folder", async () => {
+    mockApi.switchWorkspace.mockImplementationOnce(async () => {
+      backend.activeRoot = "/private/fast";
+      return info("/private/fast");
+    });
+    await open("/fast");
+
+    expect(segmentIdOfRoot("/private/fast")).toBe(idOf("/fast"));
+    expect(segmentIdOfRoot("/slow")).toBe(idOf("/slow"));
+  });
+
+  it("closes a restored tab that was never loaded", async () => {
+    await open("/fast");
+    restoreTabs("/fast", "/slow");
+
+    await ws().closeSegment(idOf("/slow"));
+
+    expectShown("/fast");
+    expect(tabs()).toEqual(["/fast"]);
+  });
+});
+
+describe("drawings", () => {
+  /** A canvas open on screen, whose save has the given result. */
+  function openDrawing(saved: boolean) {
+    const save = vi.fn(async () => {
+      expect(backend.activeRoot).toBe("/fast");
+      return saved;
+    });
+    onTestFinished(registerDrawing({ path: "a.canvas", save }));
+    return save;
+  }
+
+  it("are saved before the backend moves to another segment", async () => {
+    await open("/slow");
+    await open("/fast");
+    const save = openDrawing(true);
+
+    await openSegmentByPath("/slow");
+
+    expect(save).toHaveBeenCalledOnce();
+    expectShown("/slow");
+  });
+
+  it("keep the segment on screen when they cannot be saved", async () => {
+    await open("/slow");
+    await open("/fast");
+    openDrawing(false);
+
+    expect((await openSegmentByPath("/slow")).status).toBe("failed");
+
+    expectShown("/fast");
+    expect(useUndoStore.getState().toastMessage).toContain("a.canvas");
+  });
+
+  it.each([["cancel", "/fast"], ["discard", "/slow"]] as const)(
+    "that cannot be saved are asked about when the segment closes (%s)", async (answer, shown) => {
+      await open("/slow");
+      await open("/fast");
+      openDrawing(false);
+
+      const closing = ws().closeSegment(idOf("/fast"));
+      await vi.waitFor(() => expect(useUIStore.getState().unsavableFiles).toEqual(["a.canvas"]));
+      resolveUnsavedChanges(answer);
+      await closing;
+
+      expectShown(shown);
+    });
+
+  it("belong to the segment they were opened in", async () => {
+    await open("/slow");
+    await open("/fast");
+    expect(isWritable("/fast")).toBe(true);
+    expect(isWritable("/slow")).toBe(false);
   });
 });
 
@@ -408,6 +747,25 @@ describe("closing a segment", () => {
 
     expect(useTabStore.getState().getTab("a.md")?.editedBody).toBe("new");
   });
+
+  it.each([["on screen", false], ["in the background", true]])(
+    "asks before it drops the text of an untitled tab, %s", async (_, inBackground) => {
+      await open("/slow");
+      await open("/fast");
+      await useEditorStore.getState().openUntitledTab();
+      useEditorStore.getState().updateContent("a draft");
+      const { title } = useTabStore.getState().tabs[0];
+      if (inBackground) await openSegmentByPath("/slow");
+
+      const closing = ws().closeSegment(idOf("/fast"));
+      await vi.waitFor(() => expect(useUIStore.getState().unsavableFiles).toEqual([title]));
+      resolveUnsavedChanges("cancel");
+      await closing;
+
+      expect(backend.loaded.has("/fast")).toBe(true);
+      await openSegmentByPath("/fast");
+      expect(useEditorStore.getState().editedBody).toBe("a draft");
+    });
 
   it("asks about unsaved edits in a segment in the background", async () => {
     await open("/fast");

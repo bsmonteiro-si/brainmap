@@ -10,6 +10,7 @@ import { SearchPanel } from "../Search/SearchPanel";
 import { StatusBar, SegmentSwitcher } from "../StatusBar/StatusBar";
 import { FileTreePanel } from "./FileTreePanel";
 import { IconSidebar } from "./IconSidebar";
+import { SegmentTabBar } from "./SegmentTabBar";
 import { CanvasPanel } from "../Canvas/CanvasPanel";
 import { VideoPipPanel } from "../Editor/VideoPipPanel";
 import { TabBar } from "../Editor/TabBar";
@@ -79,6 +80,7 @@ export function AppLayout() {
 
   return (
     <>
+      <SegmentTabBar />
       {headerLayout === "elevated" && <StatusBar />}
       <ReadFailureBanner />
       <div className="app-layout-root">

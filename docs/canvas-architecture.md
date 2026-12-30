@@ -97,6 +97,7 @@ RF_TO_CANVAS_TYPE:  canvasText -> text,  canvasFile -> file,  canvasLink -> link
 | `dirtyRef` | `boolean` | Internal dirty flag (avoids re-renders) |
 | `mountedRef` | `boolean` | Prevents saves after unmount |
 | `savingRef` | `boolean` | Guards against concurrent saves |
+| `pendingRef` | `object \| null` | Identity of the last edit that is not saved; an edit made during a save replaces it, so it stays pending |
 | `nodesRef` / `edgesRef` | `Node[]` / `Edge[]` | Current state accessible in closures |
 | `doSaveRef` | `() => void` | Stable ref to latest save function |
 | `pendingViewportRef` | `Viewport \| "fitView" \| null` | Queued viewport restore |
@@ -111,7 +112,6 @@ RF_TO_CANVAS_TYPE:  canvasText -> text,  canvasFile -> file,  canvasLink -> link
 
 | Variable | Type | Purpose |
 |----------|------|---------|
-| `pendingSaves` | `Map<string, {nodes, edges}>` | Pending writes per path (checked on unmount) |
 | `savedViewports` | `Map<string, Viewport>` | Viewport cache backed by localStorage key `brainmap:canvasViewports` |
 
 ### Contexts
@@ -138,7 +138,7 @@ Canvas uses ~25 `canvas*` settings from `uiStore`. See **UI Store Settings** sec
 2. **Dirty tracking**: Sets `dirtyRef = true` + syncs `tabStore.isDirty` for the dirty dot indicator.
 3. **Debounce**: Resets a 1500ms timer (`SAVE_DEBOUNCE_MS`). On expiry, calls `doSaveRef.current()`.
 4. **Save function**: `doSave()` is guarded by `savingRef` to prevent concurrent writes. Converts current state via `flowToCanvas()`, stringifies with 2-space indent, writes via `writePlainFile()`.
-5. **Save on unmount**: Cleanup effect checks `pendingSaves.has(path)` and calls `doSaveRef.current()`.
+5. **Save on unmount and on a segment switch**: `savePending()` waits for a running save and saves until `pendingRef` is empty. The cleanup effect calls it, and `registerDrawing` (`stores/drawingSaves.ts`) gives it to the segment switch, which runs before the unmount. After a switch the path belongs to the other segment, so `isWritable` prevents the save. See `docs/06-architecture.md` § Segment tabs.
 6. **Cmd+S**: `App.tsx` dispatches custom event `"canvas:save"` with path as detail. `CanvasEditorInner` listens, cancels pending debounce, and saves immediately.
 7. **Child component saves via `CanvasSaveContext`**: Child components (node toolbars, text editing, edge editing) update React Flow's store via `useReactFlow().setNodes/setEdges`, which does NOT trigger the parent's `handleNodesChange`. To ensure these changes are persisted, `CanvasSaveContext` provides a stable `scheduleSave` callback (ref-backed to avoid re-rendering memo'd components). All child `setNodes`/`setEdges` calls are followed by `scheduleSave()`.
 

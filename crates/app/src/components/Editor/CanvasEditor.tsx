@@ -22,6 +22,8 @@ import "@xyflow/react/dist/style.css";
 import { getAPI } from "../../api/bridge";
 import { useTabStore } from "../../stores/tabStore";
 import { useUIStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { isWritable, registerDrawing } from "../../stores/drawingSaves";
 import { log } from "../../utils/logger";
 import { extractTitleBody } from "../../utils/extractTitleBody";
 import { canvasToFlow, flowToCanvas } from "./canvasTranslation";
@@ -159,9 +161,6 @@ function FileBrowserNode({ node, depth, expanded, onToggle }: {
     </div>
   );
 }
-
-// Module-level pending saves (same pattern as Excalidraw)
-const pendingSaves = new Map<string, { nodes: unknown[]; edges: unknown[] }>();
 
 // Per-canvas viewport cache — persisted to localStorage so zoom/pan survives close/reopen
 const VIEWPORT_STORAGE_KEY = "brainmap:canvasViewports";
@@ -382,30 +381,40 @@ export function CanvasEditorInner({ path }: { path: string }) {
   }, [reloadKey, path, setNodes, setEdges]);
 
   // Save function
-  const doSave = useCallback(async () => {
-    if (savingRef.current) return;
+  const rootRef = useRef(useWorkspaceStore.getState().info?.root);
+  /** Identity of the last edit that is not saved, or null. */
+  const pendingRef = useRef<object | null>(null);
+  const markSaved = useCallback(() => {
+    dirtyRef.current = false;
+    pendingRef.current = null;
+    if (mountedRef.current && useTabStore.getState().activeTabId === path) {
+      useTabStore.getState().updateTabState(path, { isDirty: false });
+    }
+  }, [path]);
+  const doSave = useCallback(async (): Promise<boolean> => {
+    if (savingRef.current || !isWritable(rootRef.current)) return false;
     savingRef.current = true;
+    const pending = pendingRef.current;
     try {
       const canvas = flowToCanvas(nodesRef.current, edgesRef.current);
       const json = JSON.stringify(canvas, null, 2);
       const api = await getAPI();
       await api.writePlainFile(path, json);
       lastSavedRef.current = JSON.stringify(canvas);
-      dirtyRef.current = false;
-      pendingSaves.delete(path);
-      if (mountedRef.current) {
-        const tabId = useTabStore.getState().activeTabId;
-        if (tabId === path) {
-          useTabStore.getState().updateTabState(tabId, { isDirty: false });
-        }
+      // An edit made during the save is still pending.
+      if (pendingRef.current === pending) markSaved();
+      else if (mountedRef.current) {
+        savingRef.current = false;
+        scheduleSaveRef.current();
       }
+      return true;
     } catch (e) {
-      pendingSaves.delete(path);
       log.error("canvas", "failed to save canvas", { path, error: String(e) });
+      return false;
     } finally {
       savingRef.current = false;
     }
-  }, [path]);
+  }, [path, markSaved]);
 
   const doSaveRef = useRef(doSave);
   doSaveRef.current = doSave;
@@ -415,12 +424,16 @@ export function CanvasEditorInner({ path }: { path: string }) {
     try {
       const canvas = flowToCanvas(nodesRef.current, edgesRef.current);
       const currentJson = JSON.stringify(canvas);
-      if (currentJson === lastSavedRef.current) return;
+      // While a save runs, the file is about to differ from `lastSavedRef`.
+      if (currentJson === lastSavedRef.current && !savingRef.current) {
+        if (pendingRef.current) markSaved();
+        return;
+      }
     } catch {
       // Non-serializable — treat as changed
     }
 
-    pendingSaves.set(path, { nodes: nodesRef.current, edges: edgesRef.current });
+    pendingRef.current = {};
 
     if (!dirtyRef.current) {
       dirtyRef.current = true;
@@ -435,7 +448,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
       saveTimerRef.current = null;
       doSaveRef.current();
     }, SAVE_DEBOUNCE_MS);
-  }, [path]);
+  }, [path, markSaved]);
 
   // Stable save trigger for child components (via CanvasSaveContext).
   // Uses a ref so the callback identity never changes — memo'd node/edge
@@ -461,19 +474,28 @@ export function CanvasEditorInner({ path }: { path: string }) {
     return () => window.removeEventListener("canvas:save", handler);
   }, [path]);
 
-  // Save on unmount
+  // Save what is pending when the segment is left and on unmount
   useEffect(() => {
-    return () => {
-      mountedRef.current = false;
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
+    const savePending = async () => {
+      for (;;) {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
-      }
-      if (pendingSaves.has(path) && !savingRef.current) {
-        doSaveRef.current();
+        while (savingRef.current) await new Promise((r) => setTimeout(r, 20));
+        if (!pendingRef.current) return true;
+        if (!(await doSaveRef.current())) return false;
       }
     };
-  }, [path]);
+    const deselect = () => {
+      setNodes((nds) => nds.map((n) => (n.selected ? { ...n, selected: false } : n)));
+      setEdges((eds) => eds.map((e) => (e.selected ? { ...e, selected: false } : e)));
+    };
+    const unregister = registerDrawing({ path, save: savePending, deselect });
+    return () => {
+      mountedRef.current = false;
+      // Registered until then, so that a segment switch waits for it.
+      void savePending().finally(unregister);
+    };
+  }, [path, setNodes, setEdges]);
 
   // ── Undo/Redo helpers ──────────────────────────────────────────────────
 
@@ -1996,8 +2018,9 @@ export function CanvasEditorInner({ path }: { path: string }) {
 // ── Public export ─────────────────────────────────────────────────────────────
 
 export function CanvasEditor({ path }: { path: string }) {
+  const root = useWorkspaceStore((s) => s.info?.root);
   return (
-    <CanvasErrorBoundary path={path} key={path}>
+    <CanvasErrorBoundary path={path} key={`${root}:${path}`}>
       <ReactFlowProvider>
         <CanvasEditorInner path={path} />
       </ReactFlowProvider>

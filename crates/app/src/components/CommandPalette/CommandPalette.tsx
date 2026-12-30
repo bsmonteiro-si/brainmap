@@ -98,6 +98,9 @@ export function CommandPalette() {
     <div className="command-palette-overlay" onClick={close}>
       <div
         className="command-palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
         onClick={(e) => e.stopPropagation()}
       >
         <input

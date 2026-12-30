@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { loadStoredSegments, useSegmentStore, pickDockSegments, type Segment } from "./segmentStore";
+import { loadStoredOpenIds, loadStoredSegments, useSegmentStore, pickDockSegments, type Segment } from "./segmentStore";
 
 const STORAGE_KEY = "brainmap:segments";
 
@@ -258,5 +258,48 @@ describe("pickDockSegments", () => {
     const original = [...segments];
     pickDockSegments(segments);
     expect(segments).toEqual(original);
+  });
+});
+
+describe("open segment tabs", () => {
+  const OPEN_KEY = "brainmap:open-segments";
+  const store = () => useSegmentStore.getState();
+  const stored = () => JSON.parse(localStorage.getItem(OPEN_KEY) ?? "null");
+  let a: string, b: string, c: string;
+
+  beforeEach(() => {
+    localStorage.clear();
+    useSegmentStore.setState({ segments: [], activeSegmentId: null, openSegmentIds: [] });
+    [a, b, c] = ["a", "b", "c"].map((name) => store().addSegment(name, `/${name}`).segment.id);
+    for (const id of [a, b, c]) store().addOpenSegment(id);
+  });
+
+  it("are remembered in order for the next session", () => {
+    store().addOpenSegment(a);
+    expect(loadStoredOpenIds(store().segments)).toEqual([a, b, c]);
+  });
+
+  it("are forgotten when closed or when the segment is removed", () => {
+    store().removeOpenSegment(a);
+    expect(stored()).toEqual([b, c]);
+    store().removeSegment(b);
+    expect(stored()).toEqual([c]);
+    expect(store().openSegmentIds).toEqual([c]);
+  });
+
+  it.each([
+    ["to the right", () => [a, c], () => [b, c, a]],
+    ["to the left", () => [c, a], () => [c, a, b]],
+    ["nowhere when the target is not open", () => [a, "?"], () => [a, b, c]],
+  ])("move %s", (_, move, expected) => {
+    const [id, target] = move();
+    store().reorderOpenSegment(id, target);
+    expect(store().openSegmentIds).toEqual(expected());
+    expect(stored()).toEqual(expected());
+  });
+
+  it.each([["corrupt JSON", "{{"], ["not a list", "{}"], ["unknown ids", '["gone", 3]']])("ignore stored data that is %s", (_, raw) => {
+    localStorage.setItem(OPEN_KEY, raw);
+    expect(loadStoredOpenIds(store().segments)).toEqual([]);
   });
 });

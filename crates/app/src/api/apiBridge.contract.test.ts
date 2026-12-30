@@ -34,7 +34,13 @@ describe("TauriBridge contract tests", () => {
     it("openWorkspace maps to open_workspace with path param", async () => {
       mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures: [] });
       await bridge.openWorkspace("/tmp/ws");
-      expect(mockInvoke).toHaveBeenCalledWith("open_workspace", { path: "/tmp/ws" });
+      expect(mockInvoke).toHaveBeenCalledWith("open_workspace", { path: "/tmp/ws", create: false });
+    });
+
+    it("openWorkspace passes create on", async () => {
+      mockInvoke.mockResolvedValueOnce({ name: "ws", root: "/tmp", node_count: 0, edge_count: 0, read_failures: [] });
+      await bridge.openWorkspace("/tmp/ws", { create: true });
+      expect(mockInvoke).toHaveBeenCalledWith("open_workspace", { path: "/tmp/ws", create: true });
     });
 
     it("switchWorkspace maps to switch_workspace with root param", async () => {

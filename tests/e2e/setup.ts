@@ -169,6 +169,9 @@ export async function setup(): Promise<void> {
   await client.executeJs(`
     (async () => {
       const { openFolderAsSegment } = await import('/src/stores/segmentActions.ts');
+      const { useSegmentStore } = await import('/src/stores/segmentStore.ts');
+      // Tabs restored from an earlier run, whose folders are gone.
+      useSegmentStore.setState({ openSegmentIds: [] });
       await openFolderAsSegment('${escapedPath}');
       return 'ok';
     })()

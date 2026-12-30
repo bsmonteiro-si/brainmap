@@ -1,11 +1,10 @@
 import { useEffect, useCallback } from "react";
-import { markSegmentOutdated, useWorkspaceStore } from "./stores/workspaceStore";
+import { markSegmentOutdated, segmentIdOfRoot, useWorkspaceStore } from "./stores/workspaceStore";
 import { useGraphStore } from "./stores/graphStore";
 import { isSegmentSwapInProgress, useEditorStore } from "./stores/editorStore";
 import { useUIStore } from "./stores/uiStore";
 import { useUndoStore } from "./stores/undoStore";
 import { useNavigationStore } from "./stores/navigationStore";
-import { useSegmentStore } from "./stores/segmentStore";
 import { useAutoSave } from "./hooks/useAutoSave";
 import { useRestoreHomeNote } from "./hooks/useRestoreHomeNote";
 import { useTabStore, isUntitledTab } from "./stores/tabStore";
@@ -14,8 +13,8 @@ import { promptUnsavedChanges } from "./stores/unsavedChangesPrompt";
 import { hasDirtyUntitledTabs, applyEventToSnapshot } from "./stores/segmentStateCache";
 import { listen } from "@tauri-apps/api/event";
 import { getAPI } from "./api/bridge";
-import { pickFolder } from "./api/pickFolder";
-import { openSegmentByPath, openFolderAsSegment } from "./stores/segmentActions";
+import { openSegmentByPath, pickFolderAsSegment, showNeighborSegment } from "./stores/segmentActions";
+import { isDialogOpen } from "./utils/openDialog";
 import { SegmentPicker } from "./components/Layout/SegmentPicker";
 import { AppLayout } from "./components/Layout/AppLayout";
 import { CommandPalette } from "./components/CommandPalette/CommandPalette";
@@ -82,11 +81,8 @@ function App() {
 
         if (eventRoot && activeRoot && eventRoot !== activeRoot) {
           // Background segment event — apply to cached snapshot
-          const segStore = useSegmentStore.getState();
-          const segment = segStore.getSegmentByPath(eventRoot);
-          if (segment) {
-            applyEventToSnapshot(segment.id, event);
-          }
+          const segmentId = segmentIdOfRoot(eventRoot);
+          if (segmentId) applyEventToSnapshot(segmentId, event);
           return;
         }
 
@@ -156,6 +152,15 @@ function App() {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
+      // Cmd+Shift+[ and Cmd+Shift+]: previous and next segment tab. With Shift
+      // the key can arrive as a brace. CodeMirror folds with Ctrl+Shift+[ outside macOS.
+      if (isMod && e.shiftKey && !e.altKey && ["[", "{", "]", "}"].includes(e.key)) {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        const isBlocked = useUIStore.getState().canvasFullscreen !== null || isDialogOpen();
+        if (!isBlocked) void showNeighborSegment(e.key === "[" || e.key === "{" ? -1 : 1);
+        return;
+      }
       if (isMod && e.key === "w") {
         e.preventDefault();
         const closingId = useTabStore.getState().activeTabId;
@@ -334,11 +339,8 @@ function App() {
       else unlisteners.push(fn);
     });
 
-    listen("brainmap://dock-open-folder", async () => {
-      const path = await pickFolder();
-      if (path) {
-        await openFolderAsSegment(path);
-      }
+    listen("brainmap://dock-open-folder", () => {
+      void pickFolderAsSegment();
     }).then((fn) => {
       if (cancelled) fn();
       else unlisteners.push(fn);

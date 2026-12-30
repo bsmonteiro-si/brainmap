@@ -116,11 +116,12 @@ If users should be able to create new files of this type:
   useTabStore.getState().updateTabState(tabId, { isDirty: true });
   ```
 - [ ] **Auto-save**: Debounce saves (1500ms recommended). Use `api.writePlainFile(path, content)` to write
-- [ ] **Save-on-unmount**: Clean up pending saves in useEffect cleanup. Store pending data in a module-level Map (not React state) so the cleanup function can access it
+- [ ] **Save-on-unmount**: Clean up pending saves in useEffect cleanup. Store pending data in a ref (not React state) so the cleanup function can access it, never in a module-level map keyed by path: another segment, or a second view of the file, can have the same path
 - [ ] **Cmd+S support**: Listen for a custom event on `window`:
   ```typescript
   window.addEventListener("your-kind:save", handler);
   ```
+- [ ] **Segment switch**: Register with `registerDrawing({ path, save })`, check `isWritable(root)` before each write, and key the component by workspace root and path. See `docs/06-architecture.md` § Segment tabs
 - [ ] **Content comparison**: If the library fires change events frequently (e.g., on selection), compare content against last-saved snapshot to skip no-op writes
 
 **Library-specific gotchas to check:**

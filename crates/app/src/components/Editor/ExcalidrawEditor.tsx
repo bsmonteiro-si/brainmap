@@ -3,6 +3,8 @@ import type { ReactNode, ErrorInfo } from "react";
 import { getAPI } from "../../api/bridge";
 import { useTabStore } from "../../stores/tabStore";
 import { useUIStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { isWritable, registerDrawing } from "../../stores/drawingSaves";
 import { log } from "../../utils/logger";
 import "@excalidraw/excalidraw/index.css";
 
@@ -84,9 +86,6 @@ interface ExcalidrawData {
 
 const SAVE_DEBOUNCE_MS = 1500;
 
-// Module-level state for save-on-unmount (can't rely on React state in cleanup)
-const pendingSaves = new Map<string, ExcalidrawData>();
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 function ExcalidrawEditorInner({ path }: { path: string }) {
@@ -102,7 +101,10 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
   const dirtyRef = useRef(false);
   const mountedRef = useRef(true);
   const savingRef = useRef(false);
-  const doSaveRef = useRef<(data: ExcalidrawData) => Promise<void>>(null!);
+  const doSaveRef = useRef<(data: ExcalidrawData) => Promise<boolean>>(null!);
+  const rootRef = useRef(useWorkspaceStore.getState().info?.root);
+  /** The last edit that is not saved, or null. */
+  const pendingRef = useRef<ExcalidrawData | null>(null);
 
   // Load file + module in parallel
   useEffect(() => {
@@ -204,10 +206,18 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
     return () => { cancelled = true; };
   }, [reloadKey, path]);
 
+  const startSaveTimer = useCallback(() => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      if (pendingRef.current) doSaveRef.current(pendingRef.current);
+    }, SAVE_DEBOUNCE_MS);
+  }, []);
+
   // Save function
   const doSave = useCallback(
-    async (data: ExcalidrawData) => {
-      if (savingRef.current) return;
+    async (data: ExcalidrawData): Promise<boolean> => {
+      if (savingRef.current || !isWritable(rootRef.current)) return false;
       savingRef.current = true;
       try {
         const json = JSON.stringify(
@@ -232,20 +242,26 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
         } catch {
           lastSavedRef.current = "";
         }
+        // An edit made during the save is still pending.
+        if (pendingRef.current !== data) {
+          if (mountedRef.current) startSaveTimer();
+          return true;
+        }
         dirtyRef.current = false;
-        pendingSaves.delete(path);
+        pendingRef.current = null;
         if (mountedRef.current) {
           const tabId = useTabStore.getState().activeTabId;
           if (tabId === path) {
             useTabStore.getState().updateTabState(tabId, { isDirty: false });
           }
         }
+        return true;
       } catch (e) {
-        pendingSaves.delete(path);
         log.error("excalidraw", "failed to save drawing", {
           path,
           error: String(e),
         });
+        return false;
       } finally {
         savingRef.current = false;
       }
@@ -265,27 +281,28 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      const data = pendingSaves.get(path);
-      if (data) {
-        doSave(data);
-      }
+      if (pendingRef.current) doSave(pendingRef.current);
     };
     window.addEventListener("excalidraw:save", handler);
     return () => window.removeEventListener("excalidraw:save", handler);
   }, [path, doSave]);
 
-  // Save on unmount if dirty
+  // Save what is pending when the segment is left and on unmount
   useEffect(() => {
+    const savePending = async () => {
+      for (;;) {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        while (savingRef.current) await new Promise((r) => setTimeout(r, 20));
+        if (!pendingRef.current) return true;
+        if (!(await doSaveRef.current(pendingRef.current))) return false;
+      }
+    };
+    const unregister = registerDrawing({ path, save: savePending });
     return () => {
       mountedRef.current = false;
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      const data = pendingSaves.get(path);
-      if (data && !savingRef.current) {
-        doSaveRef.current(data);
-      }
+      // Registered until then, so that a segment switch waits for it.
+      void savePending().finally(unregister);
     };
   }, [path]);
 
@@ -301,14 +318,15 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
           // Non-serializable data — treat as changed
           contentKey = "";
         }
-        if (contentKey && contentKey === lastSavedRef.current) return;
+        // While a save runs, the file is about to differ from `lastSavedRef`.
+        if (contentKey && contentKey === lastSavedRef.current && !savingRef.current) return;
 
         const data: ExcalidrawData = {
           elements,
           appState: _appState,
           files,
         };
-        pendingSaves.set(path, data);
+        pendingRef.current = data;
 
         if (!dirtyRef.current) {
           dirtyRef.current = true;
@@ -319,12 +337,7 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
         }
 
         // Debounced save
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(() => {
-          saveTimerRef.current = null;
-          const pending = pendingSaves.get(path);
-          if (pending) doSave(pending);
-        }, SAVE_DEBOUNCE_MS);
+        startSaveTimer();
       } catch (e) {
         log.error("excalidraw", "onChange error", { error: String(e) });
       }
@@ -383,8 +396,9 @@ function ExcalidrawEditorInner({ path }: { path: string }) {
 // ── Public export with error boundary ─────────────────────────────────────────
 
 export function ExcalidrawEditor({ path }: { path: string }) {
+  const root = useWorkspaceStore((s) => s.info?.root);
   return (
-    <ExcalidrawErrorBoundary path={path} key={path}>
+    <ExcalidrawErrorBoundary path={path} key={`${root}:${path}`}>
       <ExcalidrawEditorInner path={path} />
     </ExcalidrawErrorBoundary>
   );

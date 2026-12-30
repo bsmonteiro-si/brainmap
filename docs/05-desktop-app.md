@@ -277,6 +277,7 @@ Bottom bar showing:
 | `Cmd+F` | Find in the open file (editor focused) |
 | `Cmd+R` | Find and replace in the open file (editor focused) |
 | `Option+Cmd+C` / `W` / `R` | Match case / whole word / regular expression (find bar focused) |
+| `Cmd+Shift+[` / `Cmd+Shift+]` | Previous / next segment tab |
 | `Cmd+N` | Create new note |
 | `Cmd+S` | Save current editor |
 | `F` | Focus mode (graph) |

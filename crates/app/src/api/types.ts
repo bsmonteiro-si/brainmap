@@ -72,7 +72,8 @@ import type {
 
 export interface BrainMapAPI {
   /** Loads a workspace. `switchWorkspace` then makes it the active one. */
-  openWorkspace(path: string): Promise<WorkspaceInfoDto>;
+  /** Fails when the folder does not exist, unless `create` is set. */
+  openWorkspace(path: string, opts?: { create?: boolean }): Promise<WorkspaceInfoDto>;
   switchWorkspace(root: string): Promise<WorkspaceInfoDto>;
   closeWorkspace(root: string): Promise<void>;
   refreshWorkspace(): Promise<WorkspaceInfoDto>;

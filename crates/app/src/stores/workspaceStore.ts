@@ -16,9 +16,12 @@ import {
   clearAllCachedState,
   cachedInfo,
   cachedTabs,
+  currentTabs,
 } from "./segmentStateCache";
-import { mayDropTabs, settleEditorBuffer, waitForEditorIdle } from "./unsavedWork";
+import { mayDropSegment, settleEditorBuffer, waitForEditorIdle } from "./unsavedWork";
+import { lockDrawings, saveOpenDrawings } from "./drawingSaves";
 import { log } from "../utils/logger";
+import { isDialogOpen } from "../utils/openDialog";
 import { _clearCsvCache } from "../components/Editor/CsvViewer";
 
 /** `superseded`: the segment is loaded, but the user asked for another one
@@ -49,11 +52,22 @@ function isSuperseded(request: number): boolean {
  * not on screen, or while the screen was changing. */
 const outdatedSnapshots = new Set<string>();
 
+/** Segments shown so far, by workspace root. The root in events is the real
+ * path of the folder, which differs from `Segment.path` behind a symlink. */
+const segmentIdByRoot = new Map<string, string>();
+
+export function segmentIdOfRoot(root: string): string | undefined {
+  const { segments, getSegmentByPath } = useSegmentStore.getState();
+  const id = segmentIdByRoot.get(root);
+  // A segment that was removed and added again has another id.
+  return segments.some((s) => s.id === id) ? id : getSegmentByPath(root)?.id;
+}
+
 /** For an event that arrives during a swap, when neither the stores nor the
  * snapshots can take it. */
 export function markSegmentOutdated(root: string): void {
-  const segment = useSegmentStore.getState().getSegmentByPath(root);
-  if (segment) outdatedSnapshots.add(segment.id);
+  const segmentId = segmentIdOfRoot(root);
+  if (segmentId) outdatedSnapshots.add(segmentId);
 }
 
 function failureKey(failure: ReadFailure): string {
@@ -71,9 +85,28 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest;
 }
 
+/** The tab to show when `segmentId` closes: the nearest one that is ready to
+ * show, else the nearest one. Right before left. */
+function neighborSegment(segmentId: string): string | undefined {
+  const ids = useSegmentStore.getState().getOpenSegments().map((s) => s.id);
+  const at = ids.indexOf(segmentId);
+  const byDistance = [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
+  return byDistance.find(hasCachedState) ?? byDistance[0];
+}
+
 async function waitForSwitch(): Promise<void> {
   while (useWorkspaceStore.getState().switchInProgress) {
     await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/** Waits until another segment can take the screen: a dialog acts on the segment
+ * it was opened in. */
+async function waitForScreen(): Promise<void> {
+  await waitForSwitch();
+  while (isDialogOpen()) {
+    await new Promise((r) => setTimeout(r, 50));
+    await waitForSwitch();
   }
 }
 
@@ -83,6 +116,8 @@ interface WorkspaceState {
   isLoading: boolean;
   error: string | null;
   switchInProgress: boolean;
+  /** The segment the user asked for last, shown or not. */
+  requestedSegmentId: string | null;
   /** Paths of the segments being loaded. */
   openingPaths: string[];
   /** Last failure to open each path, until it is opened again. */
@@ -93,8 +128,10 @@ interface WorkspaceState {
   edgeTypes: string[];
   closeWorkspace: () => void;
   /** Shows a segment, loading it first if needed. Works from the home screen
-   * and from another segment. Failures are reported to the user here. */
-  switchSegment: (segmentId: string, opts?: { skipOutgoingCache?: boolean }) => Promise<OpenOutcome>;
+   * and from another segment. Failures are reported to the user here.
+   * `create` makes the folder if it is missing. `isClosing` is for leaving a
+   * segment that is about to be closed: what is on screen is dropped. */
+  switchSegment: (segmentId: string, opts?: { create?: boolean; isClosing?: boolean }) => Promise<OpenOutcome>;
   closeSegment: (segmentId: string) => Promise<void>;
   refreshStats: () => Promise<void>;
   refreshSegment: () => Promise<void>;
@@ -110,6 +147,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isLoading: false,
   error: null,
   switchInProgress: false,
+  requestedSegmentId: null,
   openingPaths: [],
   openErrors: {},
   dismissedReadFailures: {},
@@ -138,13 +176,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     clearAllCachedState();
     _clearCsvCache();
     outdatedSnapshots.clear();
-    set({ info: null, stats: null, error: null, isLoading: false });
+    set({ info: null, stats: null, error: null, isLoading: false, requestedSegmentId: null });
   },
 
-  switchSegment: async (segmentId: string, opts?: { skipOutgoingCache?: boolean }) => {
+  switchSegment: async (segmentId, opts) => {
+    const request = ++lastRequest;
+    set({ requestedSegmentId: segmentId });
+    if (get().switchInProgress || isDialogOpen()) {
+      await waitForScreen();
+      if (request !== lastRequest) return { status: "superseded" };
+    }
+
     const segStore = useSegmentStore.getState();
-    if (get().info && segStore.activeSegmentId === segmentId) return { status: "opened" };
-    if (get().switchInProgress) return { status: "superseded" };
+    if (get().info && segStore.activeSegmentId === segmentId) {
+      // The user wants to stay here, also when a load that is running ends.
+      shownRequest = request;
+      return { status: "opened" };
+    }
 
     const target = segStore.segments.find((s) => s.id === segmentId);
     if (!target) {
@@ -152,7 +200,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return { status: "failed", error: "Segment not found" };
     }
 
-    const request = ++lastRequest;
     const fail = (e: unknown): OpenOutcome => {
       const error = String(e);
       log.error("stores::workspace", "failed to open segment", { path: target.path, error });
@@ -164,38 +211,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return { status: "failed", error };
     };
 
+    // Runs when the segment is on screen, or is known not to get there.
+    let stopOpening = () => {};
+
     // 1. Load. Nothing on screen changes, and the current segment stays usable.
     if (!hasCachedState(segmentId)) {
+      const hasTab = () => useSegmentStore.getState().openSegmentIds.includes(segmentId);
+      const hadTab = hasTab();
+      segStore.addOpenSegment(segmentId);
       loadingRequests.add(request);
       set((s) => ({
         openingPaths: [...s.openingPaths, target.path],
         openErrors: withoutKey(s.openErrors, target.path),
       }));
-      try {
-        log.info("stores::workspace", "opening workspace", { path: target.path });
-        const api = await getAPI();
-        await api.openWorkspace(target.path);
-      } catch (e) {
-        return fail(e);
-      } finally {
-        loadingRequests.delete(request);
+      stopOpening = () => {
+        if (!loadingRequests.delete(request)) return;
         set((s) => {
           const index = s.openingPaths.indexOf(target.path);
           return { openingPaths: s.openingPaths.filter((_, i) => i !== index) };
         });
+      };
+      try {
+        log.info("stores::workspace", "opening workspace", { path: target.path });
+        const api = await getAPI();
+        await api.openWorkspace(target.path, { create: opts?.create });
+      } catch (e) {
+        stopOpening();
+        if (!hasTab()) return { status: "superseded" };
+        if (!hadTab) segStore.removeOpenSegment(segmentId);
+        return fail(e);
       }
-      // Loaded, so it can be switched to and closed even if it is not shown now.
-      segStore.addOpenSegment(segmentId);
 
-      await waitForSwitch();
+      await waitForScreen();
+      if (!hasTab()) {
+        log.info("stores::workspace", "segment closed while it was loading", { path: target.path });
+        await closeInBackend(target.path);
+        stopOpening();
+        return { status: "superseded" };
+      }
       if (isSuperseded(request)) {
         log.info("stores::workspace", "workspace loaded, another one was requested since", { path: target.path });
+        stopOpening();
         return { status: "superseded" };
       }
     }
 
     // 2. Swap. Short, and the only part that touches what is on screen.
     set({ switchInProgress: true });
+    const unlockDrawings = lockDrawings();
     try {
       const outgoingId = get().info ? useSegmentStore.getState().activeSegmentId : null;
       const outgoing = segStore.segments.find((s) => s.id === outgoingId);
@@ -203,10 +266,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // A buffer that cannot be saved stays in the snapshot cached below. When
       // the segment is closing, `closeSegment` already saved it or was told to
       // discard it.
-      const keepsOutgoing = outgoingId !== null && !opts?.skipOutgoingCache;
-      const allSaved = !keepsOutgoing || (await settleEditorBuffer());
-      // A save or a load that ends after the swap would mix the two segments.
-      if (!(await waitForEditorIdle({ loads: true }))) throw new Error("a file is still being saved or read");
+      const keepsOutgoing = outgoingId !== null && !opts?.isClosing;
+      let allSaved = true;
+      do {
+        while (isDialogOpen()) await new Promise((r) => setTimeout(r, 50));
+        const unsavedDrawings = keepsOutgoing ? await saveOpenDrawings() : [];
+        if (unsavedDrawings.length > 0) throw new Error(`could not save ${unsavedDrawings.join(", ")}`);
+        if (keepsOutgoing) allSaved = await settleEditorBuffer();
+        // A save or a load that ends after the swap would mix the two segments.
+        if (!(await waitForEditorIdle({ loads: true }))) throw new Error("a file is still being saved or read");
+      } while (isDialogOpen()); // opened while the files were being saved
       setSegmentSwapInProgress(true);
 
       const api = await getAPI();
@@ -222,7 +291,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (keepsOutgoing) cacheCurrentState(outgoingId);
       if (outgoing) useUIStore.getState().saveCustomFileOrder(outgoing.path);
 
+      // Keyed by path, which the other segment can have too.
+      _clearCsvCache();
+
       let needsTopology = true;
+      useUIStore.setState({ canvasFullscreen: null });
       if (hasCachedState(segmentId)) {
         restoreCachedState(segmentId);
         needsTopology = outdatedSnapshots.delete(segmentId);
@@ -238,15 +311,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       setSegmentSwapInProgress(false);
       // The snapshot's own `info` misses what changed while it was cached.
       set((s) => ({ info, stats, isLoading: false, error: null, openErrors: withoutKey(s.openErrors, target.path) }));
+      segmentIdByRoot.set(info.root, segmentId);
       segStore.addOpenSegment(segmentId);
       segStore.setActiveSegmentId(segmentId);
       segStore.touchSegment(segmentId);
-      shownRequest = request;
+      // Closing a tab does not cancel the load of another one the user asked for.
+      if (!opts?.isClosing) shownRequest = request;
       log.info("stores::workspace", "workspace opened", { name: info.name, root: info.root, node_count: info.node_count, edge_count: info.edge_count, read_failures: info.read_failures.length });
 
       if (!allSaved && outgoing) {
         showAppToast(`"${outgoing.name}" has edits that could not be saved. They are kept in its open tab.`, { durationMs: FAILURE_TOAST_MS });
       }
+      unlockDrawings();
       if (needsTopology) await useGraphStore.getState().loadTopology();
       return { status: "opened" };
     } catch (e) {
@@ -255,6 +331,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return fail(e);
     } finally {
       setSegmentSwapInProgress(false);
+      unlockDrawings();
+      stopOpening();
       set({ switchInProgress: false });
     }
   },
@@ -267,22 +345,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // Asked again after each wait: another segment can take the screen meanwhile.
     const isActive = () => get().info !== null && useSegmentStore.getState().activeSegmentId === segmentId;
     if (isActive()) await settleEditorBuffer();
+    const unsavedDrawings = isActive() ? await saveOpenDrawings() : [];
     await waitForSwitch();
-    const tabs = isActive() ? useTabStore.getState().tabs : cachedTabs(segmentId);
-    if (!(await mayDropTabs(tabs))) return;
+    const tabs = isActive() ? currentTabs() : cachedTabs(segmentId);
+    if (!(await mayDropSegment(tabs, isActive() ? unsavedDrawings : []))) return;
     await waitForSwitch();
     const root = (isActive() ? get().info : cachedInfo(segmentId))?.root;
 
+    // Set when the next segment still has to be loaded, which can take minutes.
+    // It is opened from the home screen, so that this one closes right away.
+    let next: string | undefined;
     if (isActive()) {
       useUIStore.getState().saveCustomFileOrder(targetSegment.path);
 
       // Leave the segment before closing it in the backend. If the next one
       // cannot be shown, this one stays open.
-      const next = segStore.getOpenSegments().filter((s) => s.id !== segmentId).pop()?.id;
-      if (next) {
-        // skipOutgoingCache: true — we don't need to cache the closing segment
-        const outcome = await get().switchSegment(next, { skipOutgoingCache: true });
+      next = neighborSegment(segmentId);
+      if (next && hasCachedState(next)) {
+        const outcome = await get().switchSegment(next, { isClosing: true });
         if (outcome.status !== "opened") return;
+        next = undefined;
       } else {
         get().closeWorkspace();
       }
@@ -292,12 +374,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     removeCachedState(segmentId);
     outdatedSnapshots.delete(segmentId);
     if (root) set((s) => ({ dismissedReadFailures: withoutKey(s.dismissedReadFailures, root) }));
-    try {
-      const api = await getAPI();
-      await api.closeWorkspace(targetSegment.path);
-    } catch (e) {
-      log.warn("stores::workspace", "closeSegment: backend close failed (continuing)", { error: String(e) });
-    }
+    // A load that is still running closes the workspace itself when it ends.
+    if (!get().openingPaths.includes(targetSegment.path)) await closeInBackend(targetSegment.path);
+
+    // Not when another segment is loading or about to show: the user asked for it.
+    if (next && !get().info && !get().switchInProgress && get().openingPaths.length === 0) await get().switchSegment(next);
   },
 
   refreshStats: async () => {
@@ -324,6 +405,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return { dismissedReadFailures: { ...s.dismissedReadFailures, [s.info.root]: keys } };
     }),
 }));
+
+async function closeInBackend(path: string): Promise<void> {
+  try {
+    const api = await getAPI();
+    await api.closeWorkspace(path);
+  } catch (e) {
+    log.warn("stores::workspace", "backend close failed (continuing)", { path, error: String(e) });
+  }
+}
 
 /** Runs a backend call that reloads the active segment and shows the result,
  * unless the user left the segment while it ran. */

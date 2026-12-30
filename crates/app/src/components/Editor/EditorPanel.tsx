@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from "react";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUIStore } from "../../stores/uiStore";
 import { useTabStore } from "../../stores/tabStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { PreviewLayer } from "./PreviewLayer";
 import { FrontmatterForm } from "./FrontmatterForm";
@@ -47,6 +48,8 @@ export function EditorPanel() {
   const cursorPos = useEditorStore((s) => s.cursorPos);
   const tabs = useTabStore((s) => s.tabs);
   const activeTabId = useTabStore((s) => s.activeTabId);
+  // Key of the viewers that load a file by path: two segments can have the same path.
+  const root = useWorkspaceStore((s) => s.info?.root);
 
   const onEditorChange = useCallback((body: string) => {
     useEditorStore.getState().updateContent(body);
@@ -70,7 +73,7 @@ export function EditorPanel() {
   if (activeTab?.kind === "pdf") {
     return (
       <div className="editor-panel-container">
-        <PdfViewer path={activeTab.path} />
+        <PdfViewer key={root} path={activeTab.path} />
       </div>
     );
   }
@@ -94,7 +97,7 @@ export function EditorPanel() {
   if (activeTab?.kind === "image") {
     return (
       <div className="editor-panel-container">
-        <ImageViewer path={activeTab.path} />
+        <ImageViewer key={root} path={activeTab.path} />
       </div>
     );
   }
@@ -102,7 +105,7 @@ export function EditorPanel() {
   if (activeTab?.kind === "video") {
     return (
       <div className="editor-panel-container">
-        <VideoViewer path={activeTab.path} />
+        <VideoViewer key={root} path={activeTab.path} />
       </div>
     );
   }
@@ -110,7 +113,7 @@ export function EditorPanel() {
   if (activeTab?.kind === "csv") {
     return (
       <div className="editor-panel-container">
-        <CsvViewer path={activeTab.path} />
+        <CsvViewer key={root} path={activeTab.path} />
       </div>
     );
   }

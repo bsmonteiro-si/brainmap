@@ -511,6 +511,19 @@ Maintenance: any new code that walks the workspace to discover files must take a
 
 Maintenance: bump `CACHE_VERSION` when `declares_note`, `split_frontmatter` or the required `Frontmatter` fields change so that a rejected file becomes acceptable. A new method that writes a note needs `ensure_writable` and the removal of the stamp before the change, and a case in `crates/core/tests/workspace_load.rs`.
 
+## Segment tabs
+
+`segmentStore.openSegmentIds` is the list of tabs, in order, stored in `localStorage` under `brainmap:open-segments`. A listed segment may not be loaded: its tab came from the last session, or its load is running. A segment with an entry in `segmentStateCache` can be shown without a load.
+
+- `main.tsx` calls `restoreLastSegment()` once, which opens the listed segment with the latest `lastOpenedAt`.
+- `switchSegment` adds the tab before the load. If the load fails it removes the tab, unless the tab was there before. If the tab was closed during the load, it closes the workspace in the backend when the load ends; `closeSegment` does not call `close_workspace` while the path is in `openingPaths`, because the watcher starts at the end of the load.
+- The last segment asked for wins, also while another swap runs. Asking for the segment on screen counts, so a running load does not replace it. Closing a tab does not count (`isClosing`).
+- A load that ends while a dialog is open waits for it to close (`isDialogOpen`), because the dialog acts on the segment it was opened in. Every dialog needs `aria-modal="true"`.
+- `closeSegment` shows the nearest tab that has a cached state. If there is none, it goes to the home screen and opens the nearest tab from there, so closing never waits for a load.
+- `open_workspace` fails for a missing folder unless `create` is set, which only the "Create Folder as Segment" forms do. Otherwise a restored tab would create a deleted folder, or one on a drive that is not mounted.
+
+**Edits outside `editorStore`.** An editor that saves by itself, with a delay, registers in `drawingSaves.ts` with `registerDrawing({ path, save })`. `switchSegment` calls `saveOpenDrawings()` before the backend changes the active root, and does not leave the segment when a save fails. `saveOpenDrawings()` takes the focus from the drawing first, because typed text is committed on blur. The editor also checks `isWritable(root)`, with the root it was mounted in, before each write, and is keyed by root and path, because two segments can have a file at the same path. Without these three, an edit is written into the other segment.
+
 ## Search index recovery
 
 `Workspace::load_from_root` rebuilds the whole index on every open through `Index::open_rebuilt` (`crates/core/src/index.rs`), so `index.db` is a pure cache. The index must never be the reason a workspace cannot open:

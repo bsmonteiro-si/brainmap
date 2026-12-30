@@ -246,8 +246,7 @@ let lastViewRequest = 0;
 export function setSegmentSwapInProgress(inProgress: boolean): void {
   // A load still running would bring a file of the other segment.
   if (inProgress) invalidatePendingEditorLoads();
-  segmentSwapInProgress = inProgress;
-}
+  segmentSwapInProgress = inProgress;}
 
 const savesInFlight = new Set<Promise<boolean>>();
 

@@ -12,7 +12,8 @@ export interface Segment {
 interface SegmentStore {
   segments: Segment[];
   activeSegmentId: string | null;
-  /** IDs of currently open segments (distinct from known segments). */
+  /** Segments that have a tab, in tab order. One of them may not be loaded: its
+   * tab was restored from the last session, or its load is still running. */
   openSegmentIds: string[];
 
   /** Idempotent by path. Returns { segment, created: false } if path already exists. */
@@ -22,15 +23,18 @@ interface SegmentStore {
   touchSegment: (id: string) => void;
   setActiveSegmentId: (id: string | null) => void;
   getSegmentByPath: (path: string) => Segment | undefined;
-  /** Add a segment to the open list (no-op if already present). */
+  /** Give a segment a tab, at the end (no-op if it has one). */
   addOpenSegment: (id: string) => void;
-  /** Remove a segment from the open list. */
+  /** Remove a segment's tab. */
   removeOpenSegment: (id: string) => void;
+  /** Move a tab to the place of another one. */
+  reorderOpenSegment: (id: string, targetId: string) => void;
   /** Get full Segment objects for all open segments. */
   getOpenSegments: () => Segment[];
 }
 
 const STORAGE_KEY = "brainmap:segments";
+const OPEN_STORAGE_KEY = "brainmap:open-segments";
 
 function normalizePath(rawPath: string): string {
   return rawPath.replace(/\/+$/, "");
@@ -60,6 +64,21 @@ export function loadStoredSegments(): Segment[] {
 
 function persistSegments(segments: Segment[]): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(segments));
+}
+
+/** Tabs of the last session, without segments that were removed since. */
+export function loadStoredOpenIds(segments: Segment[]): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(OPEN_STORAGE_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed)].filter((id) => segments.some((s) => s.id === id));
+  } catch {
+    return [];
+  }
+}
+
+function persistOpenIds(ids: string[]): void {
+  localStorage.setItem(OPEN_STORAGE_KEY, JSON.stringify(ids));
 }
 
 /** Pick top N segments for the dock menu, sorted by most recently opened. */
@@ -94,7 +113,7 @@ syncDockMenu(storedSegments);
 export const useSegmentStore = create<SegmentStore>((set, get) => ({
   segments: storedSegments,
   activeSegmentId: null,
-  openSegmentIds: [],
+  openSegmentIds: loadStoredOpenIds(storedSegments),
 
   addSegment: (name, rawPath) => {
     const path = normalizePath(rawPath);
@@ -117,11 +136,13 @@ export const useSegmentStore = create<SegmentStore>((set, get) => ({
   removeSegment: (id) => {
     const { segments, activeSegmentId } = get();
     const next = segments.filter((s) => s.id !== id);
+    const openSegmentIds = get().openSegmentIds.filter((openId) => openId !== id);
     persistSegments(next);
+    persistOpenIds(openSegmentIds);
     syncDockMenu(next);
     set({
       segments: next,
-      openSegmentIds: get().openSegmentIds.filter((openId) => openId !== id),
+      openSegmentIds,
       activeSegmentId: activeSegmentId === id ? null : activeSegmentId,
     });
   },
@@ -145,11 +166,25 @@ export const useSegmentStore = create<SegmentStore>((set, get) => ({
   addOpenSegment: (id) => {
     const { openSegmentIds } = get();
     if (openSegmentIds.includes(id)) return;
-    set({ openSegmentIds: [...openSegmentIds, id] });
+    const next = [...openSegmentIds, id];
+    persistOpenIds(next);
+    set({ openSegmentIds: next });
   },
 
   removeOpenSegment: (id) => {
-    set({ openSegmentIds: get().openSegmentIds.filter((i) => i !== id) });
+    const next = get().openSegmentIds.filter((i) => i !== id);
+    persistOpenIds(next);
+    set({ openSegmentIds: next });
+  },
+
+  reorderOpenSegment: (id, targetId) => {
+    const next = [...get().openSegmentIds];
+    const from = next.indexOf(id);
+    const to = next.indexOf(targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    next.splice(to, 0, ...next.splice(from, 1));
+    persistOpenIds(next);
+    set({ openSegmentIds: next });
   },
 
   getOpenSegments: () => {

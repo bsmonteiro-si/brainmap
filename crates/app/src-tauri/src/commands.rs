@@ -30,17 +30,19 @@ fn writable_path(slot: &WorkspaceSlot, rel_path: &str) -> Result<std::path::Path
 /// Does not make it the active one: a load can take minutes and the user may
 /// have opened something else meanwhile. The frontend calls `switch_workspace`
 /// when it is going to show the result.
+///
+/// A missing folder is an error unless `create` is set: one that was deleted, or
+/// whose cloud drive is not mounted, must not come back empty.
 #[tauri::command]
 pub async fn open_workspace(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     path: String,
+    create: bool,
 ) -> Result<WorkspaceInfoDto, String> {
     // A folder that does not exist yet has no canonical path, and the slot
     // would be stored under a key that later calls do not produce.
-    if !std::path::Path::new(&path).exists() {
-        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-    }
+    handlers::ensure_workspace_dir(&path, create)?;
     let canonical = canonicalize_root(&path);
     info!(path = %path, canonical = %canonical, "open_workspace called");
 

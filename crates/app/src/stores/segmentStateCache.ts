@@ -78,6 +78,7 @@ export interface SegmentSnapshot {
   treeExpandedFolders: Set<string>;
   emptyFolders: Set<string>;
   activeLeftTab: LeftTab;
+  activeCanvasPath: string | null;
   leftPanelCollapsed: boolean;
   homeNotePath: string | null;
   customFileOrder: Record<string, string[]>;
@@ -166,6 +167,7 @@ export function captureSnapshot(): SegmentSnapshot {
     treeExpandedFolders: cloneSet(ui.treeExpandedFolders),
     emptyFolders: cloneSet(ui.emptyFolders),
     activeLeftTab: ui.activeLeftTab,
+    activeCanvasPath: ui.activeCanvasPath,
     leftPanelCollapsed: ui.leftPanelCollapsed,
     homeNotePath: ui.homeNotePath,
     customFileOrder: { ...ui.customFileOrder },
@@ -248,6 +250,7 @@ export function restoreSnapshot(snapshot: SegmentSnapshot): void {
     treeExpandedFolders: cloneSet(snapshot.treeExpandedFolders),
     emptyFolders: cloneSet(snapshot.emptyFolders),
     activeLeftTab: snapshot.activeLeftTab,
+    activeCanvasPath: snapshot.activeCanvasPath,
     leftPanelCollapsed: snapshot.leftPanelCollapsed,
     homeNotePath: snapshot.homeNotePath,
     customFileOrder: { ...snapshot.customFileOrder },
@@ -276,7 +279,22 @@ export function cachedInfo(segmentId: string): WorkspaceInfo | null {
 
 /** The tabs in a cached snapshot, or none. */
 export function cachedTabs(segmentId: string): TabState[] {
-  return cache.get(segmentId)?.tabs ?? [];
+  const snapshot = cache.get(segmentId);
+  return snapshot ? withUntitledBuffer(snapshot.tabs, snapshot) : [];
+}
+
+/** The tabs of the segment on screen. */
+export function currentTabs(): TabState[] {
+  return withUntitledBuffer(useTabStore.getState().tabs, useEditorStore.getState());
+}
+
+/** The text of the untitled tab that is open is in the editor, not in the tab. */
+function withUntitledBuffer(
+  tabs: TabState[],
+  editor: Pick<SegmentSnapshot, "isUntitledTab" | "untitledTabId" | "editedBody">,
+): TabState[] {
+  if (!editor.isUntitledTab) return tabs;
+  return tabs.map((t) => (t.id === editor.untitledTabId ? { ...t, editedBody: editor.editedBody } : t));
 }
 
 /** Remove a cached snapshot. */

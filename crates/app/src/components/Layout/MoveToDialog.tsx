@@ -190,7 +190,7 @@ function MoveToDialogContent({ target }: { target: MoveTarget }) {
 
   return (
     <div style={overlayStyle} onClick={close}>
-      <div style={panelStyle} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Move" style={panelStyle} onClick={(e) => e.stopPropagation()}>
         <div style={{ fontSize: "1.1em", fontWeight: 600 }}>Move "{currentName}"</div>
         <div style={{ fontSize: "var(--ui-font-sm)", color: "var(--text-muted)" }}>Currently in: {currentDir}</div>
         <div style={{ display: "flex", gap: 6 }}>

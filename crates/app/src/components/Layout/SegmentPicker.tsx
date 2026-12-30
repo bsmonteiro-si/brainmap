@@ -121,7 +121,7 @@ export function SegmentPicker() {
     setCreateError(null);
     setCreating(true);
     const { segment } = addSegment(trimmedName, trimmedPath);
-    const outcome = await openSegmentByPath(segment.path);
+    const outcome = await openSegmentByPath(segment.path, { create: true });
     setCreating(false);
     if (outcome.status === "failed") {
       setCreateError(`Could not open: ${outcome.error}`);

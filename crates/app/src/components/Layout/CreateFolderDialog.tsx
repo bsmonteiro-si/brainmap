@@ -149,7 +149,7 @@ export function CreateFolderDialog() {
 
   return (
     <div style={overlayStyle} onClick={handleOverlayClick}>
-      <div style={boxStyle} onKeyDown={handleKeyDown}>
+      <div role="dialog" aria-modal="true" aria-label="Create folder" style={boxStyle} onKeyDown={handleKeyDown}>
         <h2 style={headingStyle}>Create Folder</h2>
 
         <div style={fieldGroupStyle}>
