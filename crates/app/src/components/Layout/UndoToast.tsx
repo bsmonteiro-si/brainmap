@@ -18,7 +18,7 @@ export function UndoToast() {
 
   const style: React.CSSProperties = {
     position: "fixed",
-    bottom: 24,
+    bottom: 36, // above the status bar
     left: "50%",
     transform: "translateX(-50%)",
     background: "var(--bg-secondary)",

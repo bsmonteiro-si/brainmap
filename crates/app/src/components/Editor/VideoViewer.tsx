@@ -140,7 +140,10 @@ export function VideoViewer({ path, onClose }: Props) {
   }
 
   const viewerContent = (
-    <div className={`video-viewer${isFullscreen ? " video-viewer--fullscreen" : ""}`}>
+    <div
+      className={`video-viewer${isFullscreen ? " video-viewer--fullscreen" : ""}`}
+      data-tauri-drag-region={isFullscreen || undefined}
+    >
       <div className="video-viewer-toolbar">
         <span className="video-viewer-info">
           {fileName}

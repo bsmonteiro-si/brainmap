@@ -1,6 +1,6 @@
-import { useUIStore, BUILTIN_TAB_SIZES, HEADER_LAYOUT_OPTIONS } from "../../../stores/uiStore";
+import { useUIStore, BUILTIN_TAB_SIZES } from "../../../stores/uiStore";
 import type { LeftTab } from "../../../stores/uiStore";
-import { FontFamilySelect, SelectControl, SettingCard, SettingRow, Slider, Switch } from "../settingsControls";
+import { FontFamilySelect, SettingCard, SettingRow, Slider, Switch } from "../settingsControls";
 
 const SPLIT_ROWS: { tab: LeftTab; id: string }[] = [
   { tab: "files", id: "layout.splitFiles" },
@@ -10,8 +10,6 @@ const SPLIT_ROWS: { tab: LeftTab; id: string }[] = [
 ];
 
 export function LayoutSection() {
-  const headerLayout = useUIStore((s) => s.headerLayout);
-  const setHeaderLayout = useUIStore((s) => s.setHeaderLayout);
   const headerFontFamily = useUIStore((s) => s.headerFontFamily);
   const setHeaderFontFamily = useUIStore((s) => s.setHeaderFontFamily);
   const headerFontSize = useUIStore((s) => s.headerFontSize);
@@ -27,9 +25,6 @@ export function LayoutSection() {
   return (
     <>
       <SettingCard title="Header">
-        <SettingRow id="layout.headerLayout">
-          <SelectControl value={headerLayout} options={HEADER_LAYOUT_OPTIONS} onChange={setHeaderLayout} />
-        </SettingRow>
         <SettingRow id="layout.headerFontFamily">
           <FontFamilySelect value={headerFontFamily} onChange={setHeaderFontFamily} />
         </SettingRow>

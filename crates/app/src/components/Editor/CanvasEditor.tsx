@@ -1401,7 +1401,7 @@ export function CanvasEditorInner({ path }: { path: string }) {
     <CanvasPathContext.Provider value={path}>
     <CanvasSnapshotContext.Provider value={stablePushSnapshot}>
     <CanvasSaveContext.Provider value={stableScheduleSave}>
-    <div ref={canvasContainerRef} className={containerClass} tabIndex={-1} style={{ ...shapeVars, ...counterZoomStyle, outline: "none" }}>
+    <div ref={canvasContainerRef} className={containerClass} data-tauri-drag-region={isFullscreen || undefined} tabIndex={-1} style={{ ...shapeVars, ...counterZoomStyle, outline: "none" }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}

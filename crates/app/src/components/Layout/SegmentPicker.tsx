@@ -147,6 +147,7 @@ export function SegmentPicker() {
   if (view === "create") {
     return (
       <div className="sp-root sp-root--create">
+        <div className="window-drag-strip" data-tauri-drag-region />
         <button className="sp-back" onClick={handleBackToHome}>← Back</button>
         <div className="sp-form-panel">
           <h2 className="sp-form-title">Create Folder as Segment</h2>
@@ -199,6 +200,7 @@ export function SegmentPicker() {
 
   return (
     <div className="sp-root">
+      <div className="window-drag-strip" data-tauri-drag-region />
       <div className="sp-brand">
         <p className="sp-brand-dedication">Minha neném Raissa é linda ❤️</p>
         <div className="sp-brand-icon">⬡</div>

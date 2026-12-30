@@ -38,7 +38,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "formatting", label: "Formatting", description: "Citations, bullets, arrows and diagrams.", color: "#d97706", icon: Pilcrow },
   { id: "graph", label: "Graph", description: "Node, label and tooltip sizes.", color: "#16a34a", icon: Network },
   { id: "canvas", label: "Canvas", description: "Grid, edges, cards, sticky notes and groups.", color: "#db2777", icon: StickyNote },
-  { id: "layout", label: "Layout", description: "Header style, panel splits and the file tree.", color: "#0d9488", icon: PanelsTopLeft },
+  { id: "layout", label: "Layout", description: "Header font, panel splits and the file tree.", color: "#0d9488", icon: PanelsTopLeft },
 ];
 
 export const SETTINGS: readonly SettingEntry[] = [
@@ -51,7 +51,6 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "general.uiFontSize", section: "general", card: "Interface font", label: "Size", keywords: ["font", "ui", "text size"] },
 
   // ── Layout ──
-  { id: "layout.headerLayout", section: "layout", card: "Header", label: "Header layout", keywords: ["tabs", "bar"] },
   { id: "layout.headerFontFamily", section: "layout", card: "Header", label: "Header font", keywords: ["font", "typeface"] },
   { id: "layout.headerFontSize", section: "layout", card: "Header", label: "Header font size", keywords: ["font"] },
   { id: "layout.splitFiles", section: "layout", card: "Panel split", label: "Files", hint: "Panel and editor widths", keywords: ["width", "panel size"] },

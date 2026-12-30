@@ -4,6 +4,10 @@
 
 The BrainMap desktop app is the primary visual interface. It provides an interactive graph visualization, a markdown editor/viewer, search, and a command palette — all in a flexible, panel-based layout.
 
+## Header and Status Bar
+
+One row at the top holds the macOS window buttons, the segment tabs, refresh and settings. A thin bar at the bottom shows the note and link counts, the path of the open note and its word count.
+
 ## Layout
 
 VS Code-style flexible panels powered by **FlexLayout** (`flexlayout-react`), which supports tabbed panels, drag-to-rearrange, split directions, and layout serialization/restoration. Users can drag, resize, split, and rearrange panels freely.
@@ -244,19 +248,6 @@ The "Export Graph" command (accessible from the command palette) exports the cur
 
 - **JSON**: Full graph data including nodes, edges, metadata, and positions.
 - **DOT** (Graphviz): For external visualization tools.
-
-## Status Bar
-
-Bottom bar showing:
-
-```
-[Masters Thesis] | 47 nodes · 123 edges | Index: ✓ up to date | Git: main (clean)
-```
-
-- Workspace name
-- Node/edge counts
-- Index status
-- Git branch and status (if git-aware)
 
 ## File Watching
 

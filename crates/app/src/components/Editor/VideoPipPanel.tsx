@@ -2,6 +2,7 @@ import { useRef, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Maximize, Minimize } from "lucide-react";
 import { useUIStore } from "../../stores/uiStore";
+import { windowControlsHeight } from "../../hooks/useWindowControls";
 import { VideoViewer } from "./VideoViewer";
 
 const DEFAULT_WIDTH = 480;
@@ -69,7 +70,8 @@ export function VideoPipPanel() {
       const dy = ev.clientY - startY;
       setPos({
         x: Math.max(-sizeRef.current.w + 100, Math.min(window.innerWidth - 100, startPos.x + dx)),
-        y: Math.max(0, Math.min(window.innerHeight - 40, startPos.y + dy)),
+        // Below the window buttons, which would cover the panel's own.
+        y: Math.max(windowControlsHeight(), Math.min(window.innerHeight - 40, startPos.y + dy)),
       });
       // Un-maximize on drag
       setIsMaximized(false);
@@ -118,6 +120,7 @@ export function VideoPipPanel() {
     <div
       ref={panelRef}
       className={`video-pip-panel${isMaximized ? " video-pip-panel--maximized" : ""}`}
+      data-tauri-drag-region={isMaximized || undefined}
       style={isMaximized ? undefined : { left: pos.x, top: pos.y, width: size.w, height: size.h }}
     >
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}

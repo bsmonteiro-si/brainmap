@@ -511,6 +511,17 @@ Maintenance: any new code that walks the workspace to discover files must take a
 
 Maintenance: bump `CACHE_VERSION` when `declares_note`, `split_frontmatter` or the required `Frontmatter` fields change so that a rejected file becomes acceptable. A new method that writes a note needs `ensure_writable` and the removal of the stamp before the change, and a case in `crates/core/tests/workspace_load.rs`.
 
+## Header and window buttons
+
+`tauri.conf.json` sets `titleBarStyle: Overlay` and `hiddenTitle`, so on macOS the page starts at the top of the window and the window buttons float over its top left corner, at `trafficLightPosition`. Other systems ignore these settings and keep their title bar.
+
+- `useWindowControls` sets the class `has-window-controls` on the root element on macOS, and removes it in full screen, where macOS hides the buttons (`onResized` plus `isFullscreen()`). The class gives `--window-controls-width` and `--window-controls-height` a value. They are divided by `--ui-zoom`, because the buttons do not scale with the page.
+- Anything that covers the top left corner of the window has to leave that room: `HeaderBar`, the home screen, the fullscreen canvas and video, and the maximized video panel do.
+- `data-tauri-drag-region` moves the window. It works only for a press on the element that has the attribute, not on its children, and needs the permission `core:window:allow-start-dragging`. Tauri stops that `mousedown` at the document, where menus listen for presses outside them, so `useWindowControls` repeats the press on the body.
+- `.app` has the height `100vh / --ui-zoom`. With `100vh` the status bar leaves the window when the user zooms in.
+
+After changing any of this, check by hand what the tests do not reach: move the window by the header, double click on it, enter and leave full screen, and drop a file from Finder on a folder.
+
 ## Segment tabs
 
 `segmentStore.openSegmentIds` is the list of tabs, in order, stored in `localStorage` under `brainmap:open-segments`. A listed segment may not be loaded: its tab came from the last session, or its load is running. A segment with an entry in `segmentStateCache` can be shown without a load.

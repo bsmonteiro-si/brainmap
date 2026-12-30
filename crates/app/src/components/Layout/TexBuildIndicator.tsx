@@ -8,7 +8,7 @@ export function TexBuildIndicator() {
 
   const style: React.CSSProperties = {
     position: "fixed",
-    bottom: 16,
+    bottom: 36, // above the status bar
     right: 16,
     background: "var(--bg-secondary)",
     color: "var(--text-secondary)",

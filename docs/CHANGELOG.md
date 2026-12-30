@@ -2,9 +2,18 @@
 
 Feature history moved from CLAUDE.md. Organized by phase and feature area.
 
+## Single-Line Header
+
+- The macOS title bar, the segment tabs and the header are now one row: window buttons, segment tabs, refresh and settings. The free space of the row moves the window, and a double click on it zooms the window.
+- Segment tabs are filled pills with a colored monogram. File tabs are smaller, without boxes, and the active one has an underline in the color of its file kind. The active segment tab opens the menu with the paths and the ways to add a segment.
+- A status bar at the bottom shows the note and link counts, the path of the open note and its word count.
+- The "Header layout" setting is gone, since the three layouts differed in the place of the segment name. The header font settings still apply.
+- Fixed: with the interface zoom above 100% the bottom of the window was cut off, and below 100% it stayed empty.
+- How it works: `docs/06-architecture.md` § Header and window buttons.
+
 ## Segment Tabs
 
-- Open segments show as tabs in a bar across the top of the window, in the three header layouts. The bar appears with the second open segment. A click switches, the close button or a middle click closes, dragging reorders, and `+` opens another folder. `Cmd+Shift+[` and `Cmd+Shift+]` go to the previous and the next tab.
+- Open segments show as tabs at the top of the window. A click switches, the close button or a middle click closes, dragging reorders, and `+` opens another folder. `Cmd+Shift+[` and `Cmd+Shift+]` go to the previous and the next tab.
 - A segment that is loading has its tab from the start, marked "Opening…". Clicking the tab of the current segment during a load keeps it on screen, and closing the tab of a loading segment cancels it.
 - The app starts with the tabs of the last session. Only the segment used last is loaded; the others load when their tab is clicked. The file tabs inside a segment are not restored.
 - Opening a segment whose folder no longer exists shows an error. Before, the folder was created again, empty. The "Create Folder as Segment" forms still create it.

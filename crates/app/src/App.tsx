@@ -7,6 +7,7 @@ import { useUndoStore } from "./stores/undoStore";
 import { useNavigationStore } from "./stores/navigationStore";
 import { useAutoSave } from "./hooks/useAutoSave";
 import { useRestoreHomeNote } from "./hooks/useRestoreHomeNote";
+import { useWindowControls } from "./hooks/useWindowControls";
 import { useTabStore, isUntitledTab } from "./stores/tabStore";
 import { closeTabAndNavigateNext, saveAndCloseTab } from "./stores/tabActions";
 import { promptUnsavedChanges } from "./stores/unsavedChangesPrompt";
@@ -427,6 +428,8 @@ function App() {
 
   // Restore the saved home note when a workspace loads
   useRestoreHomeNote();
+
+  useWindowControls();
 
   if (!info) {
     return <SegmentPicker />;

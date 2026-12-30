@@ -60,13 +60,6 @@ export const ARROW_COLOR_OPTIONS: { value: ArrowColorStyle; label: string }[] = 
   { value: "inherit",  label: "Inherit (body text)" },
 ];
 
-export type HeaderLayout = "elevated" | "merged" | "sidebar";
-export const HEADER_LAYOUT_OPTIONS: { value: HeaderLayout; label: string }[] = [
-  { value: "elevated", label: "Elevated Bar" },
-  { value: "merged",   label: "Merged with Tabs" },
-  { value: "sidebar",  label: "Sidebar Header" },
-];
-
 export type ArrowType = "->" | "<-" | "<->" | "=>" | "<=>";
 export const ARROW_TYPE_LABELS: Record<ArrowType, string> = {
   "->":  "→  (right arrow)",
@@ -231,7 +224,6 @@ export function getTabSizes(panelSizes: PanelSizes, tab: LeftTab): Required<TabP
 }
 
 interface PersistedPrefs {
-  headerLayout?: HeaderLayout;
   headerFontFamily?: string;
   headerFontSize?: number;
   theme?: Theme;
@@ -335,7 +327,6 @@ interface CreateNoteDialogOpts {
 }
 
 interface UIState {
-  headerLayout: HeaderLayout;
   headerFontFamily: string;
   headerFontSize: number;
   theme: Theme;
@@ -480,7 +471,6 @@ interface UIState {
   setEditorLineNumbersDefault: (v: boolean) => void;
   setEditorHeaderCollapsed: (v: boolean) => void;
   toggleEditorHeader: () => void;
-  setHeaderLayout: (layout: HeaderLayout) => void;
   setHeaderFontFamily: (v: string) => void;
   setHeaderFontSize: (v: number) => void;
   setTheme: (theme: Theme) => void;
@@ -705,7 +695,6 @@ const storedSizes = loadStoredSizes();
 const storedPrefs = loadStoredPrefs();
 
 export const useUIStore = create<UIState>((set, get) => ({
-  headerLayout: (storedPrefs.headerLayout as HeaderLayout) ?? "elevated",
   // The old header <select> could persist the literal "custom" as a family.
   headerFontFamily: (storedPrefs.headerFontFamily === "custom" ? undefined : migrateFontValue(storedPrefs.headerFontFamily)) ?? DEFAULT_UI_FONT,
   headerFontSize: storedPrefs.headerFontSize ?? 13,
@@ -899,10 +888,6 @@ export const useUIStore = create<UIState>((set, get) => ({
     savePrefs({ editorHeaderCollapsed: v });
   },
   toggleEditorHeader: () => get().setEditorHeaderCollapsed(!get().editorHeaderCollapsed),
-  setHeaderLayout: (headerLayout: HeaderLayout) => {
-    set({ headerLayout });
-    savePrefs({ headerLayout });
-  },
   setHeaderFontFamily: (headerFontFamily: string) => {
     set({ headerFontFamily });
     savePrefs({ headerFontFamily });

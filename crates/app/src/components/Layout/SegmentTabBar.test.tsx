@@ -30,7 +30,7 @@ function renderTabs(...tabNames: string[]) {
   const ids = tabNames.map((name) => seg().addSegment(name, `/${name}`).segment.id);
   useSegmentStore.setState({ openSegmentIds: ids, activeSegmentId: ids[0] });
   useWorkspaceStore.setState({ info: INFO(`/${tabNames[0]}`) });
-  render(<SegmentTabBar />);
+  render(<header className="header-bar"><SegmentTabBar /></header>);
 }
 
 beforeEach(() => {
@@ -42,14 +42,60 @@ beforeEach(() => {
 });
 
 describe("SegmentTabBar", () => {
-  it("appears with the second open segment", () => {
+  it("has a tab per open segment, also when there is only one", () => {
     renderTabs("one");
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
 
     act(() => seg().addOpenSegment(seg().addSegment("two", "/two").segment.id));
 
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["one", "two"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Oone", "Ttwo"]);
     expect(tab(/one/).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("opens the menu from the active tab and switches from it", async () => {
+    renderTabs("one", "two");
+    const trigger = screen.getByRole("button", { name: "Segments" });
+    expect(tab(/one/).contains(trigger)).toBe(true);
+    fireEvent.click(trigger);
+
+    fireEvent.click(screen.getByText("/two"));
+
+    await waitFor(() => expect(tab(/two/).getAttribute("aria-selected")).toBe("true"));
+    expect(screen.queryByText("Create Folder as Segment")).toBeNull();
+  });
+
+  it.each([
+    ["a second click", () => {
+      const trigger = screen.getByRole("button", { name: "Segments" });
+      fireEvent.mouseDown(trigger);
+      fireEvent.click(trigger);
+    }],
+    ["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
+    // Tauri stops a press on a drag region at the document.
+    ["a press elsewhere that does not bubble", () => {
+      const region = document.body.appendChild(document.createElement("div"));
+      region.addEventListener("mousedown", (e) => e.stopPropagation());
+      fireEvent.mouseDown(region);
+      region.remove();
+    }],
+  ])("closes the menu with %s", (_, close) => {
+    renderTabs("one", "two");
+    fireEvent.click(screen.getByRole("button", { name: "Segments" }));
+    expect(screen.getByText("Create Folder as Segment")).toBeTruthy();
+    close();
+    expect(screen.queryByText("Create Folder as Segment")).toBeNull();
+  });
+
+  it("creates a folder as a segment from the menu", async () => {
+    renderTabs("one");
+    fireEvent.click(screen.getByRole("button", { name: "Segments" }));
+    fireEvent.click(screen.getByText("Create Folder as Segment"));
+    const path = screen.getByPlaceholderText("/path/to/folder");
+    fireEvent.change(path, { target: { value: "/docs/new" } });
+    fireEvent.keyDown(path, { key: "Enter" });
+
+    await waitFor(() => expect(names()).toEqual(["one", "new"]));
+    expect(mockApi.openWorkspace).toHaveBeenCalledWith("/docs/new", { create: true });
   });
 
   it("shows the segment of the clicked tab", async () => {

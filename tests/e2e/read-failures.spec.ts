@@ -118,7 +118,7 @@ describe("Files that cannot be read and slow loads", () => {
 
     expect(await store(client, "ws.info.root")).toBe(root);
     expect(await store(client, "ws.switchInProgress")).toBe(false);
-    await client.waitForText("Opening ");
+    await client.waitForText("Opening…");
     // The backend still answers for the segment on screen.
     expect(await executeAsyncJs(client, `
       const { getAPI } = await import('/src/api/bridge.ts');

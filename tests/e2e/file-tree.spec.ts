@@ -20,6 +20,11 @@ describe("File Tree", () => {
 
   it("expand folder shows children", async () => {
     await waitForTreeLoaded(client);
+    // An earlier spec can have left it open.
+    if (await isFolderExpanded(client, "Concepts")) {
+      await clickFolder(client, "Concepts");
+      await sleep(400);
+    }
 
     // Verify Concepts folder is visible but collapsed
     const before = await getVisibleTreeItems(client);

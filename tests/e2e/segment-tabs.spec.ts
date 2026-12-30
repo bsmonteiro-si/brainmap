@@ -75,21 +75,69 @@ describe("Segment tabs", () => {
     fs.rmSync(container, { recursive: true, force: true });
   });
 
-  it("shows the bar across the top once a second segment is open", async () => {
-    expect(await tabNames()).toEqual([]);
+  it("shows the tabs in the header, at the top of the window", async () => {
+    expect(await tabNames()).toEqual([path.basename(first)]);
     await run(`await openFolderAsSegment(${JSON.stringify(second)});`);
     await until("tabs", tabNames, [path.basename(first), NAME]);
     expect(await shownRoot()).toBe(second);
 
     const bar = JSON.parse(await client.executeJs(`
       (function() {
-        var r = document.querySelector('.segment-tab-bar').getBoundingClientRect();
+        var r = document.querySelector('.header-bar').getBoundingClientRect();
         return JSON.stringify({ box: [r.top, r.left, Math.round(r.width - document.documentElement.clientWidth)], height: r.height }) + ' ';
       })()
     `));
     expect(bar.box).toEqual([0, 0, 0]);
     expect(bar.height).toBeGreaterThan(25);
     await client.takeScreenshot(path.join(import.meta.dirname, "screenshots"));
+  });
+
+  it.each([0.5, 1, 2])("keeps the header clear of the window buttons and the status bar in the window at zoom %d", async (zoom) => {
+    const setZoom = (value: number) => run(`
+      const { useUIStore } = await import('/src/stores/uiStore.ts');
+      useUIStore.setState({ uiZoom: ${value} });
+    `);
+    await setZoom(zoom);
+    await new Promise((r) => setTimeout(r, 200));
+    // Pixels of the window: the root zoom may or may not be in the rectangles.
+    const box = JSON.parse(await client.executeJs(`
+      (function() {
+        var root = document.documentElement;
+        var app = document.querySelector('.app').getBoundingClientRect();
+        var scale = window.innerWidth / app.width;
+        var rect = function(s) { return document.querySelector(s).getBoundingClientRect(); };
+        return JSON.stringify({
+          header: rect('.header-bar').height * scale, tab: rect('.segment-tab').left * scale,
+          status: rect('.status-bar').bottom * scale, window: window.innerHeight, isMac: root.classList.contains('has-window-controls'),
+        }) + ' ';
+      })()
+    `));
+    await setZoom(1);
+    if (box.isMac) {
+      expect(box.header).toBeGreaterThan(41);
+      expect(box.tab).toBeGreaterThan(80);
+    }
+    expect(Math.abs(box.status - box.window)).toBeLessThan(2);
+  });
+
+  it("keeps the segment menu inside a narrow window", async () => {
+    const setZoom = (value: number) => run(`
+      const { useUIStore } = await import('/src/stores/uiStore.ts');
+      useUIStore.setState({ uiZoom: ${value} });
+    `);
+    await setZoom(2);
+    await client.executeJs("document.querySelector('[data-segment-menu-trigger]').click()");
+    await client.waitForSelector(".segment-menu");
+    const edges = JSON.parse(await client.executeJs(`
+      (function() {
+        var menu = document.querySelector('.segment-menu').getBoundingClientRect(), header = document.querySelector('.header-bar').getBoundingClientRect();
+        return JSON.stringify({ left: menu.left - header.left, right: header.right - menu.right }) + ' ';
+      })()
+    `));
+    await client.executeJs("document.querySelector('[data-segment-menu-trigger]').click()");
+    await setZoom(1);
+    expect(edges.left).toBeGreaterThanOrEqual(0);
+    expect(edges.right).toBeGreaterThanOrEqual(0);
   });
 
   it("switches with a click and with the keyboard", async () => {
